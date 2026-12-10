@@ -29,6 +29,7 @@ export const ExamplesScreen = () => {
     { title: 'IndicatorCost', destination: 'IndicatorCost' },
     { title: 'IndicatorBounce', destination: 'IndicatorBounce' },
     { title: 'IndicatorGrab', destination: 'IndicatorGrab' },
+    { title: 'IndicatorTimeoutZero', destination: 'IndicatorTimeoutZero' },
   ];
   return (
     <>

@@ -10,4 +10,5 @@ export type RootStackParamList = {
   IndicatorCost: undefined;
   IndicatorBounce: undefined;
   IndicatorGrab: undefined;
+  IndicatorTimeoutZero: undefined;
 };

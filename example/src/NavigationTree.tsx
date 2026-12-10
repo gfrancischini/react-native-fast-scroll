@@ -13,6 +13,7 @@ import ReplaceSections from './replaceSections/ReplaceSections';
 import IndicatorCost from './indicatorCost/IndicatorCost';
 import IndicatorBounce from './indicatorBounce/IndicatorBounce';
 import IndicatorGrab from './indicatorGrab/IndicatorGrab';
+import IndicatorTimeoutZero from './indicatorTimeoutZero/IndicatorTimeoutZero';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
@@ -31,6 +32,10 @@ const NavigationTree = () => {
           <Stack.Screen name="IndicatorCost" component={IndicatorCost} />
           <Stack.Screen name="IndicatorBounce" component={IndicatorBounce} />
           <Stack.Screen name="IndicatorGrab" component={IndicatorGrab} />
+          <Stack.Screen
+            name="IndicatorTimeoutZero"
+            component={IndicatorTimeoutZero}
+          />
         </Stack.Group>
 
         <Stack.Group screenOptions={{ presentation: 'modal' }}>
