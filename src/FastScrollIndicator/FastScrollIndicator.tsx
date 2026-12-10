@@ -10,10 +10,12 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
   runOnUI,
+  SharedValue,
   SlideInLeft,
   SlideInRight,
   SlideOutLeft,
   SlideOutRight,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -28,7 +30,7 @@ const INDICATOR_TRACK_TEST_ID = 'fast-scroll-indicator-track';
 
 const HIT_SLOP = { horizontal: 20 };
 
-export type FastScrollIndicatorProps = {
+type FastScrollIndicatorBaseProps = {
   /**
    * The side that the thumbSize will grow
    * @default right
@@ -64,19 +66,46 @@ export type FastScrollIndicatorProps = {
   scrollBarColor?: ColorValue;
 
   /**
-   * Implement this method to call the onScroll method of your list
-   * @param offset The percentage offset to scroll to
-   */
-  scrollToOffsetPercentage: (offset: number) => void;
-
-  /**
    * Hide the fast scroll indicator after timeout. This value is in ms
    * If set to 0 the scroll indicator will never be hide
    * The fast scroll indicator becomes available once the list is scrolled
    * @default 2000
    */
   hideFastScrollIndicatorTimeout?: number;
+
+  /**
+   * The list's scroll position, between 0 and 1, kept in a shared value that
+   * the app writes on the UI thread (for example from Reanimated's
+   * `useScrollViewOffset`). The thumb then follows the list on the UI thread,
+   * even while the JS thread is busy rendering rows, and the app does not need
+   * to call `onScrollToOffsetPercentage`.
+   */
+  scrollOffsetPercentage?: SharedValue<number>;
 };
+
+type FastScrollIndicatorScrollTarget =
+  | {
+      /**
+       * Implement this method to call the onScroll method of your list
+       * @param offset The percentage offset to scroll to
+       */
+      scrollToOffsetPercentage: (offset: number) => void;
+      scrollToOffsetPercentageOnUI?: undefined;
+    }
+  | {
+      /**
+       * A worklet that scrolls the list to the given share of its scrollable
+       * height, for example with Reanimated's `scrollTo`. The drag then scrolls
+       * the list from the UI thread, without waiting for the JS thread. Pass a
+       * stable function: the pan gesture is rebuilt when it changes.
+       * @param offset The percentage offset to scroll to
+       */
+      scrollToOffsetPercentageOnUI: (offset: number) => void;
+      scrollToOffsetPercentage?: undefined;
+    };
+
+export type FastScrollIndicatorProps = FastScrollIndicatorBaseProps &
+  FastScrollIndicatorScrollTarget;
 
 export type FastScrollIndicatorHandle = {
   /**
@@ -93,6 +122,8 @@ export const FastScrollIndicator = React.forwardRef(
     {
       side = 'right',
       scrollToOffsetPercentage,
+      scrollToOffsetPercentageOnUI,
+      scrollOffsetPercentage,
       thumbSize = {
         borderRadius: 7,
         height: 50,
@@ -255,7 +286,7 @@ export const FastScrollIndicator = React.forwardRef(
     useEffect(() => clearHideTimer, [clearHideTimer]);
 
     const processScrollJSThread = useCallback((offsetPercentage: number) => {
-      scrollToOffsetPercentageRef.current(offsetPercentage);
+      scrollToOffsetPercentageRef.current?.(offsetPercentage);
     }, []);
 
     const thumbHeight = thumbSize.height;
@@ -293,10 +324,33 @@ export const FastScrollIndicator = React.forwardRef(
 
     const followListOnUI = useMemo(() => runOnUI(followList), [followList]);
 
+    // The app's shared scroll position, followed on the UI thread. A list that
+    // mounts at its top has not scrolled: the bar stays hidden. Reanimated
+    // first runs the reaction either on mount or on the first change, so the
+    // value is checked instead of `previous`.
+    useAnimatedReaction(
+      () => scrollOffsetPercentage?.value,
+      (current, previous) => {
+        if (
+          current === undefined ||
+          current === previous ||
+          (previous == null && current === 0)
+        ) {
+          return;
+        }
+        followList(current);
+      },
+      [followList, scrollOffsetPercentage]
+    );
+
     const pan = useMemo(() => {
       const processScroll = (offsetPercentage: number) => {
         'worklet';
-        runOnJS(processScrollJSThread)(offsetPercentage);
+        if (scrollToOffsetPercentageOnUI) {
+          scrollToOffsetPercentageOnUI(offsetPercentage);
+        } else {
+          runOnJS(processScrollJSThread)(offsetPercentage);
+        }
       };
 
       const calculateYPosition = (y: number) => {
@@ -349,6 +403,7 @@ export const FastScrollIndicator = React.forwardRef(
       lastMoveAt,
       processScrollJSThread,
       scale,
+      scrollToOffsetPercentageOnUI,
       setFingerOnTrack,
       thumbHeight,
       thumbScaleOnPress,

@@ -22,6 +22,12 @@ npm has 0.3.4. On top of it, `main` has these changes:
   crosses to JS only when the section changes.
 - The section list's rows no longer log a Gesture Handler error on the New
   Architecture.
+- Both components hide their bar with one deadline timer instead of a new timer
+  on every scroll frame.
+- The indicator can follow a shared scroll position and scroll the list from
+  the UI thread (`scrollOffsetPercentage`, `scrollToOffsetPercentageOnUI`), so
+  it keeps working while the JS thread is busy. These are new props, so the
+  release is a minor one (0.4.0).
 
 The production app still runs a patched 0.3.2. When it upgrades it should drop
 the whole patch (see `CLAUDE.md`).
@@ -43,7 +49,7 @@ Before that release:
 
 ### The indicator shows itself while the list overscrolls
 
-[FastScrollIndicator.tsx:273-282](../src/FastScrollIndicator/FastScrollIndicator.tsx#L273-L282):
+[FastScrollIndicator.tsx:304-313](../src/FastScrollIndicator/FastScrollIndicator.tsx#L304-L313):
 offsets outside 0..1 used to return early. Now they are clamped, which was the
 point (the thumb used to stop short of the end on a bounce), but they also show
 the bar. On iOS:
@@ -54,7 +60,8 @@ the bar. On iOS:
   above 1. The thumb goes to the end of the track of a list that cannot scroll.
 
 Android reports no offsets past the ends. `NaN` (0 / 0) still reaches
-`translateY`, as before.
+`translateY`, as before. An app on the shared-value path
+(`scrollOffsetPercentage`) hits this too: the same worklet serves both paths.
 
 Possible fix: clamp the thumb, but show the bar only for offsets inside 0..1,
 and drop `NaN`.
@@ -121,12 +128,19 @@ Possible fix: keep the bar mounted and slide it with `translateFastScrollBarX`
 (or drop that shared value). The thumb no longer depends on it: the dots keep
 the last active section and the bar starts on it when it mounts.
 
+The indicator has the same structure, and there it also limits the UI-thread
+path: a bar that already shows follows `scrollOffsetPercentage` while the JS
+thread is busy, but a hidden bar cannot appear until the JS thread is free,
+because React state mounts it. Keeping the track mounted and showing it from
+`shownOnUI` in an animated style fixes both. While hidden, the track must not
+take touches. Do both components in one change.
+
 ### Unstable props rebuild styles and gestures
 
 - The default `thumbSize` is an object literal in the parameter list
-  ([FastScrollIndicator.tsx:96-100](../src/FastScrollIndicator/FastScrollIndicator.tsx#L96-L100)),
-  so `styles` ([line 388](../src/FastScrollIndicator/FastScrollIndicator.tsx#L388))
-  and `pointStyle` ([line 359](../src/FastScrollIndicator/FastScrollIndicator.tsx#L359))
+  ([FastScrollIndicator.tsx:127-131](../src/FastScrollIndicator/FastScrollIndicator.tsx#L127-L131)),
+  so `styles` ([line 443](../src/FastScrollIndicator/FastScrollIndicator.tsx#L443))
+  and `pointStyle` ([line 414](../src/FastScrollIndicator/FastScrollIndicator.tsx#L414))
   are rebuilt on every render. A production list wrapper re-renders on every
   scroll frame and passes a new `scrollToOffsetPercentage` each time, which
   defeats the `React.memo`, so there they are rebuilt on every frame. Hoist the
@@ -139,7 +153,7 @@ the last active section and the bar starts on it when it mounts.
 ### Small ones
 
 - The indicator's `pointStyle`
-  ([FastScrollIndicator.tsx:359-373](../src/FastScrollIndicator/FastScrollIndicator.tsx#L359-L373))
+  ([FastScrollIndicator.tsx:414-428](../src/FastScrollIndicator/FastScrollIndicator.tsx#L414-L428))
   starts two new `withSpring` (translateX, scale) on every `translateY` change,
   that is every scroll frame, even when their target has not moved. Same for
   the scale in `FastScrollSectionDotsBar`'s `pointStyle`.
@@ -148,7 +162,7 @@ the last active section and the bar starts on it when it mounts.
   viewability change. Sections are sorted by `index`, so a reverse loop or a
   binary search needs no allocation.
 - `entering` / `exiting` animations are rebuilt on every render
-  ([FastScrollIndicator.tsx:409-415](../src/FastScrollIndicator/FastScrollIndicator.tsx#L409-L415),
+  ([FastScrollIndicator.tsx:464-470](../src/FastScrollIndicator/FastScrollIndicator.tsx#L464-L470),
   [FastScrollSectionDots.tsx:166-172](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L166-L172)),
   and `FastScrollSectionFullListItem` calls `StyleSheet.create` per row and
   `isActive`. Cheap, but they can be module constants.
@@ -190,9 +204,9 @@ the last active section and the bar starts on it when it mounts.
   and is `0.8`
   ([line 113](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L113)).
   The indicator's `thumbSize` says `15`
-  ([FastScrollIndicator.tsx:40](../src/FastScrollIndicator/FastScrollIndicator.tsx#L40))
+  ([FastScrollIndicator.tsx:42](../src/FastScrollIndicator/FastScrollIndicator.tsx#L42))
   and is `{ borderRadius: 7, height: 50, width: 7 }`
-  ([lines 96-100](../src/FastScrollIndicator/FastScrollIndicator.tsx#L96-L100)).
+  ([lines 127-131](../src/FastScrollIndicator/FastScrollIndicator.tsx#L127-L131)).
 
 ## Proposals
 
