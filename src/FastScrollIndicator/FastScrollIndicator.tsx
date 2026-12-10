@@ -108,9 +108,10 @@ export const FastScrollIndicator = React.forwardRef(
     const [visible, setVisible] = useState(
       hideFastScrollIndicatorTimeout === 0
     );
+    const visibleRef = useRef(visible);
     const translateY = useSharedValue(0);
     const scale = useSharedValue(1);
-    const translateFastScrollBarXTimer = useRef<NodeJS.Timeout | null>(null);
+    const hideTimer = useRef<NodeJS.Timeout | null>(null);
     const viewLayout = useSharedValue({ x: 0, y: 0, height: 0, width: 0 });
 
     // While a finger is on the track it leads, and the list's reports through
@@ -123,7 +124,6 @@ export const FastScrollIndicator = React.forwardRef(
     // - On the JS thread, set through runOnJS, behind the list's scroll events
     //   already in line there. The handle checks it first: when the finger
     //   lifts, those events report where the finger was a few frames before.
-    //   It also keeps them from restarting the hide timer under the finger.
     // The handle never reads a shared value: apps call it on every scroll
     // frame, and on Reanimated 3 that read blocks the JS thread until the UI
     // thread answers.
@@ -132,6 +132,15 @@ export const FastScrollIndicator = React.forwardRef(
     const setFingerOnTrack = useCallback((isOnTrack: boolean) => {
       fingerOnTrack.current = isOnTrack;
     }, []);
+
+    // The bar hides once neither the list nor a finger has moved for the
+    // timeout. A scroll frame only stamps `lastMoveAt` on the UI thread; the JS
+    // thread hears of it only when the bar has to appear. One timer runs while
+    // the bar shows: when it fires, the UI thread compares the stamp with the
+    // clock and either hides the bar or asks for the time left.
+    const shownOnUI = useSharedValue(hideFastScrollIndicatorTimeout === 0);
+    const lastMoveAt = useSharedValue(0);
+
     const onTrackLayout = useCallback(
       (event: LayoutChangeEvent) => {
         viewLayout.value = event.nativeEvent.layout;
@@ -139,10 +148,10 @@ export const FastScrollIndicator = React.forwardRef(
       [viewLayout]
     );
 
-    const clearTimeoutFastScrollBar = useCallback(() => {
-      if (translateFastScrollBarXTimer.current != null) {
-        clearTimeout(translateFastScrollBarXTimer.current);
-        translateFastScrollBarXTimer.current = null;
+    const clearHideTimer = useCallback(() => {
+      if (hideTimer.current != null) {
+        clearTimeout(hideTimer.current);
+        hideTimer.current = null;
       }
     }, []);
 
@@ -158,45 +167,120 @@ export const FastScrollIndicator = React.forwardRef(
     );
     hideFastScrollIndicatorTimeoutRef.current = hideFastScrollIndicatorTimeout;
 
-    const scheduleHideFastScrollbar = useCallback(() => {
-      const timeout = hideFastScrollIndicatorTimeoutRef.current;
-      if (timeout === 0) {
-        // we dont hide the scroll indicator when the value is zero
-        return;
-      }
-      clearTimeoutFastScrollBar();
-      translateFastScrollBarXTimer.current = setTimeout(() => {
-        translateFastScrollBarXTimer.current = null;
-        setVisible(false);
-      }, timeout);
-    }, [clearTimeoutFastScrollBar]);
+    const hide = useCallback(() => {
+      visibleRef.current = false;
+      setVisible(false);
+    }, []);
 
-    const showFastScrollBar = useCallback(() => {
-      setVisible(true);
-      scheduleHideFastScrollbar();
-    }, [scheduleHideFastScrollbar]);
+    // armHideTimer and tryHideOnUI call each other across the threads.
+    const armHideTimerRef = useRef<(delay: number) => void>(() => {});
+    const armHideTimer = useCallback(
+      (delay: number) => armHideTimerRef.current(delay),
+      []
+    );
+
+    const tryHideOnUI = useMemo(
+      () =>
+        runOnUI((timeout: number) => {
+          'worklet';
+          if (fingerOnTrackOnUI.value) {
+            runOnJS(armHideTimer)(timeout);
+            return;
+          }
+          const timeLeft = lastMoveAt.value + timeout - Date.now();
+          if (timeLeft > 0) {
+            runOnJS(armHideTimer)(timeLeft);
+            return;
+          }
+          shownOnUI.value = false;
+          runOnJS(hide)();
+        }),
+      [armHideTimer, fingerOnTrackOnUI, hide, lastMoveAt, shownOnUI]
+    );
+
+    armHideTimerRef.current = (delay: number) => {
+      clearHideTimer();
+      hideTimer.current = setTimeout(() => {
+        hideTimer.current = null;
+        const timeout = hideFastScrollIndicatorTimeoutRef.current;
+        // we dont hide the scroll indicator when the value is zero
+        if (timeout !== 0) {
+          tryHideOnUI(timeout);
+        }
+      }, delay);
+    };
+
+    const show = useCallback(() => {
+      if (!visibleRef.current) {
+        visibleRef.current = true;
+        setVisible(true);
+      }
+      const timeout = hideFastScrollIndicatorTimeoutRef.current;
+      if (timeout !== 0) {
+        armHideTimer(timeout);
+      }
+    }, [armHideTimer]);
 
     useEffect(() => {
       // dealing with prop change. if timeout is 0 means we should always show the fast scroll indicator
       if (hideFastScrollIndicatorTimeout === 0) {
-        showFastScrollBar();
-      } else {
-        scheduleHideFastScrollbar();
+        clearHideTimer();
+        shownOnUI.value = true;
+        if (!visibleRef.current) {
+          visibleRef.current = true;
+          setVisible(true);
+        }
+      } else if (visibleRef.current) {
+        armHideTimer(hideFastScrollIndicatorTimeout);
       }
     }, [
+      armHideTimer,
+      clearHideTimer,
       hideFastScrollIndicatorTimeout,
-      scheduleHideFastScrollbar,
-      showFastScrollBar,
+      shownOnUI,
     ]);
 
     // A screen can close while the bar waits to hide.
-    useEffect(() => clearTimeoutFastScrollBar, [clearTimeoutFastScrollBar]);
+    useEffect(() => clearHideTimer, [clearHideTimer]);
 
     const processScrollJSThread = useCallback((offsetPercentage: number) => {
       scrollToOffsetPercentageRef.current(offsetPercentage);
     }, []);
 
     const thumbHeight = thumbSize.height;
+
+    /**
+     * Moves the thumb to where the list is, unless a finger is on the track,
+     * and shows the bar.
+     */
+    const followList = useMemo(() => {
+      return (offsetPercentage: number) => {
+        'worklet';
+        if (fingerOnTrackOnUI.value) {
+          return;
+        }
+        // A list that bounces past either end (iOS) reports offsets below 0
+        // and above 1, and can come to rest just past 1. The thumb stays at
+        // that end of the track.
+        const clamped = Math.min(1, Math.max(0, offsetPercentage));
+        translateY.value = clamped * (viewLayout.value.height - thumbHeight);
+        lastMoveAt.value = Date.now();
+        if (!shownOnUI.value) {
+          shownOnUI.value = true;
+          runOnJS(show)();
+        }
+      };
+    }, [
+      fingerOnTrackOnUI,
+      lastMoveAt,
+      show,
+      shownOnUI,
+      thumbHeight,
+      translateY,
+      viewLayout,
+    ]);
+
+    const followListOnUI = useMemo(() => runOnUI(followList), [followList]);
 
     const pan = useMemo(() => {
       const processScroll = (offsetPercentage: number) => {
@@ -220,7 +304,6 @@ export const FastScrollIndicator = React.forwardRef(
         const { yPosition, yPercentage } = calculateYPosition(y);
         translateY.value = yPosition;
         processScroll(yPercentage);
-        runOnJS(clearTimeoutFastScrollBar)();
       };
 
       return (
@@ -244,17 +327,17 @@ export const FastScrollIndicator = React.forwardRef(
             processScroll(yPercentage);
             translateY.value = yPosition;
             scale.value = 1;
+            // The bar hides the timeout after the finger lifts.
+            lastMoveAt.value = Date.now();
             fingerOnTrackOnUI.value = false;
             runOnJS(setFingerOnTrack)(false);
-            runOnJS(scheduleHideFastScrollbar)();
           })
       );
     }, [
-      clearTimeoutFastScrollBar,
       fingerOnTrackOnUI,
+      lastMoveAt,
       processScrollJSThread,
       scale,
-      scheduleHideFastScrollbar,
       setFingerOnTrack,
       thumbHeight,
       thumbScaleOnPress,
@@ -278,20 +361,6 @@ export const FastScrollIndicator = React.forwardRef(
       };
     });
 
-    /** Moves the thumb to where the list is, unless a finger is on the track. */
-    const followListOnUI = useMemo(
-      () =>
-        runOnUI((offsetPercentage: number) => {
-          'worklet';
-          if (fingerOnTrackOnUI.value) {
-            return;
-          }
-          translateY.value =
-            offsetPercentage * (viewLayout.value.height - thumbHeight);
-        }),
-      [fingerOnTrackOnUI, thumbHeight, translateY, viewLayout]
-    );
-
     React.useImperativeHandle(
       forwardedRef,
       (): FastScrollIndicatorHandle => ({
@@ -300,13 +369,7 @@ export const FastScrollIndicator = React.forwardRef(
             // event is ignored as the scrolling is being done by the thumbs
             return;
           }
-
-          // A list that bounces past either end (iOS) reports offsets below 0
-          // and above 1, and can come to rest just past 1. The thumb stays at
-          // that end of the track.
-          followListOnUI(Math.min(1, Math.max(0, offsetPercentage)));
-
-          showFastScrollBar();
+          followListOnUI(offsetPercentage);
         },
       })
     );

@@ -145,6 +145,19 @@ describe('FastScrollIndicator', () => {
     expect(isScrollBarShown()).toBe(false);
   });
 
+  it('stays on screen once the app sets hideFastScrollIndicatorTimeout to 0 while the bar waits to hide', () => {
+    const { scrollListTo, changeHideTimeout } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.3);
+    act(() => jest.advanceTimersByTime(500));
+
+    changeHideTimeout(0);
+    act(() => jest.advanceTimersByTime(60_000));
+
+    expect(isScrollBarShown()).toBe(true);
+  });
+
   it('hides one timeout after the app turns hideFastScrollIndicatorTimeout from 0 to a delay', () => {
     const { changeHideTimeout } = renderIndicator({
       hideFastScrollIndicatorTimeout: 0,

@@ -121,6 +121,39 @@ describe('useHideFlatBar', () => {
     expect(result.current.visible).toBe(false);
   });
 
+  it('stays visible through a long scroll and hides one timeout after the last frame', () => {
+    const { result } = renderBar(1000);
+
+    // Apps show the bar on every scroll frame: 3 s of scrolling at 60 fps.
+    for (let frame = 0; frame < 180; frame++) {
+      act(() => result.current.showFastScrollBar());
+      act(() => jest.advanceTimersByTime(16));
+    }
+    expect(result.current.visible).toBe(true);
+
+    act(() => jest.advanceTimersByTime(1000 - 16 - 1));
+    expect(result.current.visible).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(result.current.visible).toBe(false);
+  });
+
+  it('hides on a shorter timeout as soon as it is given', () => {
+    const { result, rerender } = renderHook(
+      ({ timeout }) =>
+        useHideFlatBar({
+          barWidth: 100,
+          hideFastScrollIndicatorTimeout: timeout,
+        }),
+      { initialProps: { timeout: 5000 } }
+    );
+
+    act(() => result.current.showFastScrollBar());
+    rerender({ timeout: 500 });
+    act(() => jest.advanceTimersByTime(500));
+
+    expect(result.current.visible).toBe(false);
+  });
+
   it('waits for a longer timeout given while the bar is on screen', () => {
     const { result, rerender } = renderHook(
       ({ timeout }) =>

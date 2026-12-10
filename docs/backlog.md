@@ -43,10 +43,10 @@ Before that release:
 
 ### The indicator shows itself while the list overscrolls
 
-[FastScrollIndicator.tsx:283-287](../src/FastScrollIndicator/FastScrollIndicator.tsx#L283-L287):
+[FastScrollIndicator.tsx:262-271](../src/FastScrollIndicator/FastScrollIndicator.tsx#L262-L271):
 offsets outside 0..1 used to return early. Now they are clamped, which was the
-point (the thumb used to stop short of the end on a bounce), but they also call
-`showFastScrollBar()`. On iOS:
+point (the thumb used to stop short of the end on a bounce), but they also show
+the bar. On iOS:
 
 - The bar shows while a list is pulled past its top, as in a pull-to-refresh.
 - On a list shorter than its viewport, an app that floors the scrollable height
@@ -87,7 +87,7 @@ index the dots remember.
 
 ### Sections built from `stickyHeaderIndices` all read "1"
 
-[utils.ts:232](../src/utils.ts#L232): `createFullSectionData` gives each section
+[utils.ts:259](../src/utils.ts#L259): `createFullSectionData` gives each section
 `text: '1'` when only `stickyHeaderIndices` is passed, so the section list shows
 "1" on every row. A label such as the section's position (`String(index + 1)`)
 or an empty string would be better. Whatever changes, `createFullSectionData`
@@ -109,32 +109,12 @@ list; the other four worked. Check it again before treating it as a bug.
 
 None of these grows memory over time: they cost CPU and short-lived garbage.
 
-### Both components restart the hide timer on every scroll frame
-
-Apps call `onScrollToOffsetPercentage` on every `onScroll` frame, on both
-components:
-
-- `FastScrollIndicator`
-  ([line 287](../src/FastScrollIndicator/FastScrollIndicator.tsx#L287)) runs
-  `showFastScrollBar()`, which calls `setVisible(true)` and clears and sets a
-  `setTimeout`.
-- `useHideFlatBar`, used by the dots
-  ([utils.ts:110-119](../src/utils.ts#L110-L119)), skips the `setVisible` and
-  the spring when the bar is already visible, but still calls
-  `scheduleHideFastScrollbar()` first, so it also clears and sets a timer every
-  frame.
-
-Possible fix for both: one timer with a deadline. Each scroll only sets
-`hideAt = now + timeout`. When the timer fires before `hideAt`, it re-arms for
-the remaining time. The same applies to the section list's `onScroll`
-([FastScrollSectionFullList.tsx:278-280](../src/FastScrollSectionDots/FastScrollSectionFullList.tsx#L278-L280)).
-
 ### The dots bar remounts every time it shows
 
 [FastScrollSectionDots.tsx:257](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L257):
 each show mounts the bar again: the `GestureDetector`, its worklets, one view
 per dot, and a `measure` call. Meanwhile `useHideFlatBar` springs
-`translateFastScrollBarX` ([utils.ts:76](../src/utils.ts#L76)) on every show and
+`translateFastScrollBarX` ([utils.ts:137](../src/utils.ts#L137), [line 161](../src/utils.ts#L161)) on every show and
 hide, but nothing reads it.
 
 Possible fix: keep the bar mounted and slide it with `translateFastScrollBarX`
@@ -144,9 +124,9 @@ the last active section and the bar starts on it when it mounts.
 ### Unstable props rebuild styles and gestures
 
 - The default `thumbSize` is an object literal in the parameter list
-  ([FastScrollIndicator.tsx:95-99](../src/FastScrollIndicator/FastScrollIndicator.tsx#L95-L99)),
-  so `styles` ([line 292](../src/FastScrollIndicator/FastScrollIndicator.tsx#L292))
-  and `pointStyle` ([line 255](../src/FastScrollIndicator/FastScrollIndicator.tsx#L255))
+  ([FastScrollIndicator.tsx:96-100](../src/FastScrollIndicator/FastScrollIndicator.tsx#L96-L100)),
+  so `styles` ([line 377](../src/FastScrollIndicator/FastScrollIndicator.tsx#L377))
+  and `pointStyle` ([line 348](../src/FastScrollIndicator/FastScrollIndicator.tsx#L348))
   are rebuilt on every render. A production list wrapper re-renders on every
   scroll frame and passes a new `scrollToOffsetPercentage` each time, which
   defeats the `React.memo`, so there they are rebuilt on every frame. Hoist the
@@ -159,7 +139,7 @@ the last active section and the bar starts on it when it mounts.
 ### Small ones
 
 - The indicator's `pointStyle`
-  ([FastScrollIndicator.tsx:255-269](../src/FastScrollIndicator/FastScrollIndicator.tsx#L255-L269))
+  ([FastScrollIndicator.tsx:348-362](../src/FastScrollIndicator/FastScrollIndicator.tsx#L348-L362))
   starts two new `withSpring` (translateX, scale) on every `translateY` change,
   that is every scroll frame, even when their target has not moved. Same for
   the scale in `FastScrollSectionDotsBar`'s `pointStyle`.
@@ -168,7 +148,7 @@ the last active section and the bar starts on it when it mounts.
   viewability change. Sections are sorted by `index`, so a reverse loop or a
   binary search needs no allocation.
 - `entering` / `exiting` animations are rebuilt on every render
-  ([FastScrollIndicator.tsx:313-319](../src/FastScrollIndicator/FastScrollIndicator.tsx#L313-L319),
+  ([FastScrollIndicator.tsx:398-404](../src/FastScrollIndicator/FastScrollIndicator.tsx#L398-L404),
   [FastScrollSectionDots.tsx:166-172](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L166-L172)),
   and `FastScrollSectionFullListItem` calls `StyleSheet.create` per row and
   `isActive`. Cheap, but they can be module constants.
@@ -189,7 +169,7 @@ the last active section and the bar starts on it when it mounts.
   ([line 303](../src/FastScrollSectionDots/FastScrollSectionDotsBar.tsx#L303))
   repeat the formula of `thumbYOnDot`.
 - `leaves no hide timer running once it unmounts`
-  ([utils.test.ts:146-156](../src/__tests__/utils.test.ts#L146-L156)) asserts
+  ([utils.test.ts:199-209](../src/__tests__/utils.test.ts#L199-L209)) asserts
   `jest.getTimerCount()` and advances 16 ms to let a Reanimated frame pass.
   [unit-testing.md](unit-testing.md) says a hook test never asserts on timer
   handles; a timer count is close to that, and it ties the test to Reanimated's
@@ -210,9 +190,9 @@ the last active section and the bar starts on it when it mounts.
   and is `0.8`
   ([line 113](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L113)).
   The indicator's `thumbSize` says `15`
-  ([FastScrollIndicator.tsx:39](../src/FastScrollIndicator/FastScrollIndicator.tsx#L39))
+  ([FastScrollIndicator.tsx:40](../src/FastScrollIndicator/FastScrollIndicator.tsx#L40))
   and is `{ borderRadius: 7, height: 50, width: 7 }`
-  ([lines 95-99](../src/FastScrollIndicator/FastScrollIndicator.tsx#L95-L99)).
+  ([lines 96-100](../src/FastScrollIndicator/FastScrollIndicator.tsx#L96-L100)).
 
 ## Proposals
 
