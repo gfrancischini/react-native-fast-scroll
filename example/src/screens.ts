@@ -11,4 +11,5 @@ export type RootStackParamList = {
   IndicatorBounce: undefined;
   IndicatorGrab: undefined;
   IndicatorTimeoutZero: undefined;
+  IndicatorOnUI: undefined;
 };

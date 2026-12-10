@@ -14,6 +14,7 @@ import IndicatorCost from './indicatorCost/IndicatorCost';
 import IndicatorBounce from './indicatorBounce/IndicatorBounce';
 import IndicatorGrab from './indicatorGrab/IndicatorGrab';
 import IndicatorTimeoutZero from './indicatorTimeoutZero/IndicatorTimeoutZero';
+import IndicatorOnUI from './indicatorOnUI/IndicatorOnUI';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
@@ -36,6 +37,7 @@ const NavigationTree = () => {
             name="IndicatorTimeoutZero"
             component={IndicatorTimeoutZero}
           />
+          <Stack.Screen name="IndicatorOnUI" component={IndicatorOnUI} />
         </Stack.Group>
 
         <Stack.Group screenOptions={{ presentation: 'modal' }}>
