@@ -25,20 +25,30 @@ const renderIndicator = ({
 } = {}) => {
   const ref = React.createRef<React.ElementRef<typeof FastScrollIndicator>>();
   const scrollToOffsetPercentage = jest.fn();
-  render(
+  const indicatorWith = (timeout?: number) => (
     <FastScrollIndicator
       ref={ref}
       thumbSize={THUMB}
       scrollToOffsetPercentage={scrollToOffsetPercentage}
-      hideFastScrollIndicatorTimeout={hideFastScrollIndicatorTimeout}
+      hideFastScrollIndicatorTimeout={timeout}
     />
   );
+  render(indicatorWith(hideFastScrollIndicatorTimeout));
   layoutPanArea(TRACK_HEIGHT);
 
   const scrollListTo = (offsetPercentage: number) =>
     act(() => ref.current?.onScrollToOffsetPercentage(offsetPercentage));
 
-  return { scrollListTo, scrollToOffsetPercentage, unmount: screen.unmount };
+  /** The app renders the indicator again with another timeout. */
+  const changeHideTimeout = (timeout: number) =>
+    screen.rerender(indicatorWith(timeout));
+
+  return {
+    scrollListTo,
+    changeHideTimeout,
+    scrollToOffsetPercentage,
+    unmount: screen.unmount,
+  };
 };
 
 /** The gesture area stays mounted; the scroll bar is its only child. */
@@ -113,6 +123,64 @@ describe('FastScrollIndicator', () => {
 
     act(() => jest.advanceTimersByTime(60_000));
     expect(isScrollBarShown()).toBe(true);
+  });
+
+  it('appears again when the list scrolls after the bar hid, and hides one timeout later', () => {
+    const { scrollListTo } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.3);
+    act(() => jest.advanceTimersByTime(1000));
+    expect(isScrollBarShown()).toBe(false);
+
+    scrollListTo(0.6);
+    expect(isScrollBarShown()).toBe(true);
+    // 0.6 of the 500px the thumb travels.
+    expect(getThumbPosition()).toBe(300);
+
+    // getThumbPosition already let one 16 ms frame pass.
+    act(() => jest.advanceTimersByTime(999 - 16));
+    expect(isScrollBarShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(isScrollBarShown()).toBe(false);
+  });
+
+  it('hides one timeout after the app turns hideFastScrollIndicatorTimeout from 0 to a delay', () => {
+    const { changeHideTimeout } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 0,
+    });
+
+    changeHideTimeout(1000);
+
+    act(() => jest.advanceTimersByTime(999));
+    expect(isScrollBarShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(isScrollBarShown()).toBe(false);
+  });
+
+  // A shared list wrapper in production renders the indicator over every list,
+  // keeps the scroll offset in state, so it re-renders the indicator on every
+  // scroll frame with a new inline scrollToOffsetPercentage, and never calls
+  // the handle.
+  it('stays hidden while the app re-renders it on every scroll frame without calling its handle', () => {
+    const indicator = () => (
+      <FastScrollIndicator
+        thumbSize={THUMB}
+        scrollToOffsetPercentage={(offsetPercentage) => offsetPercentage}
+      />
+    );
+    render(indicator());
+    layoutPanArea(TRACK_HEIGHT);
+
+    // 2 s of scrolling at 60 fps.
+    for (let frame = 0; frame < 120; frame++) {
+      screen.rerender(indicator());
+      act(() => jest.advanceTimersByTime(16));
+    }
+    expect(isScrollBarShown()).toBe(false);
+
+    act(() => jest.advanceTimersByTime(5000));
+    expect(isScrollBarShown()).toBe(false);
   });
 
   // An iOS list bounces past either end: from the middle, one scroll frame can

@@ -121,6 +121,26 @@ describe('useHideFlatBar', () => {
     expect(result.current.visible).toBe(false);
   });
 
+  it('waits for a longer timeout given while the bar is on screen', () => {
+    const { result, rerender } = renderHook(
+      ({ timeout }) =>
+        useHideFlatBar({
+          barWidth: 100,
+          hideFastScrollIndicatorTimeout: timeout,
+        }),
+      { initialProps: { timeout: 500 } }
+    );
+    act(() => result.current.showFastScrollBar());
+    act(() => jest.advanceTimersByTime(200));
+
+    rerender({ timeout: 2000 });
+
+    act(() => jest.advanceTimersByTime(1999));
+    expect(result.current.visible).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(result.current.visible).toBe(false);
+  });
+
   it('shows the bar on mount and never hides it when the timeout is 0', () => {
     const { result } = renderBar(0);
     expect(result.current.visible).toBe(true);

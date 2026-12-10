@@ -78,7 +78,24 @@ const renderDots = ({
       />
     );
 
-  return { onScrollToIndex, scrollList, showListItem, replaceSections };
+  /** The app renders the dots again with another timeout. */
+  const changeHideTimeout = (timeout: number) =>
+    screen.rerender(
+      <FastScrollSectionDots
+        ref={ref}
+        stickyHeaderIndicesWithData={sections}
+        hideFastScrollIndicatorTimeout={timeout}
+        onScrollToIndex={onScrollToIndex}
+      />
+    );
+
+  return {
+    onScrollToIndex,
+    scrollList,
+    showListItem,
+    replaceSections,
+    changeHideTimeout,
+  };
 };
 
 /**
@@ -197,6 +214,47 @@ describe('FastScrollSectionDots', () => {
     act(() => jest.advanceTimersByTime(60_000));
 
     expect(isAnythingShown()).toBe(true);
+  });
+
+  it('appears again when the list scrolls after it hid, and disappears one timeout later', () => {
+    const { scrollList } = renderDots({ hideFastScrollIndicatorTimeout: 1000 });
+    scrollList();
+    act(() => jest.advanceTimersByTime(1000));
+    expect(isAnythingShown()).toBe(false);
+
+    scrollList();
+    expect(isAnythingShown()).toBe(true);
+
+    act(() => jest.advanceTimersByTime(999));
+    expect(isAnythingShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(isAnythingShown()).toBe(false);
+  });
+
+  it('stays on screen once the app sets hideFastScrollIndicatorTimeout to 0 while the dots wait to hide', () => {
+    const { scrollList, changeHideTimeout } = renderDots({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollList();
+    act(() => jest.advanceTimersByTime(500));
+
+    changeHideTimeout(0);
+    act(() => jest.advanceTimersByTime(60_000));
+
+    expect(isAnythingShown()).toBe(true);
+  });
+
+  it('hides one timeout after the app turns hideFastScrollIndicatorTimeout from 0 to a delay', () => {
+    const { changeHideTimeout } = renderDots({
+      hideFastScrollIndicatorTimeout: 0,
+    });
+
+    changeHideTimeout(1000);
+
+    act(() => jest.advanceTimersByTime(999));
+    expect(isAnythingShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(isAnythingShown()).toBe(false);
   });
 
   it('moves the thumb to the dot of the section that holds the first visible item', () => {
