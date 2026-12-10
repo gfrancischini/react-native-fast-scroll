@@ -14,7 +14,9 @@ yarn bootstrap
 
 > While it's possible to use [`npm`](https://github.com/npm/cli), the tooling is built around [`yarn`](https://classic.yarnpkg.com/), so you'll have an easier time if you use `yarn` for development.
 
-While developing, you can run the [example app](/example/) to test your changes. It runs in Expo Go (SDK 52) and uses the library's source directly, so any change you make in the library shows up without a rebuild. The library has no native code.
+While developing, you can run the [example app](/example/) to test your changes. It uses the library's source directly, so any change you make in the library shows up without a rebuild. The library has no native code.
+
+The example runs on the versions the library's main production consumer uses (React Native 0.77, Reanimated 3.17, Gesture Handler 2.24, FlashList v2, New Architecture, on Expo SDK 52). React Native 0.77 is newer than the one Expo Go for SDK 52 ships, so the example runs as a development build instead: the commands below generate the native project (`example/android`, `example/ios`, not committed), build it and install it. The first build takes a few minutes; after that, `yarn example start` serves the JavaScript to the installed app.
 
 To start the packager:
 
@@ -22,13 +24,13 @@ To start the packager:
 yarn example start
 ```
 
-To run the example app on Android:
+To build and run the example app on Android:
 
 ```sh
 yarn example android
 ```
 
-To run the example app on iOS:
+To build and run the example app on iOS:
 
 ```sh
 yarn example ios

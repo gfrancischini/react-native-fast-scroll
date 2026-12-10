@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, FlashListRef } from '@shopify/flash-list';
 import { useSharedValue } from 'react-native-reanimated';
 import { FastScrollIndicator } from 'react-native-fast-scroll';
 
@@ -68,7 +68,7 @@ const format = (label: string, stats: Stats) =>
 const IndicatorCost = () => {
   const indicatorRef =
     useRef<React.ElementRef<typeof FastScrollIndicator>>(null);
-  const listRef = useRef<FlashList<number>>(null);
+  const listRef = useRef<FlashListRef<number>>(null);
   const scrollDurations = useRef<number[]>([]);
   const readDurations = useRef<number[]>([]);
   const readSink = useRef(0);
@@ -169,7 +169,6 @@ const IndicatorCost = () => {
         <FlashList
           ref={listRef}
           data={ROWS}
-          estimatedItemSize={ROW_HEIGHT}
           onScroll={onScroll}
           scrollEventThrottle={16}
           renderItem={({ item }) => (

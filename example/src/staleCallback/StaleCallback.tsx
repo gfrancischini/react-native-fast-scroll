@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { FlashList, ViewToken } from '@shopify/flash-list';
+import { FlashList, FlashListRef, ViewToken } from '@shopify/flash-list';
 import { FastScrollSectionDots, Section } from 'react-native-fast-scroll';
 
 /**
@@ -45,7 +45,7 @@ const StaleCallback = () => {
   const headerHeightRef = useRef(headerHeight);
   headerHeightRef.current = headerHeight;
 
-  const flashListRef = useRef<FlashList<Row> | null>(null);
+  const flashListRef = useRef<FlashListRef<Row> | null>(null);
   const dotsRef = useRef<React.ElementRef<typeof FastScrollSectionDots> | null>(
     null
   );
@@ -76,7 +76,7 @@ const StaleCallback = () => {
   );
 
   const onViewableItemsChanged = useCallback(
-    (info: { viewableItems: ViewToken[] }) => {
+    (info: { viewableItems: ViewToken<Row>[] }) => {
       const first = info.viewableItems[0]?.index;
       if (first != null) {
         dotsRef.current?.onViewableIndexChanged(first);
@@ -98,10 +98,6 @@ const StaleCallback = () => {
       <FlashList
         ref={flashListRef}
         data={data}
-        estimatedItemSize={56}
-        overrideItemLayout={(layout, item) => {
-          layout.size = item.type === 'header' ? 40 : 56;
-        }}
         getItemType={(item) => item.type}
         contentContainerStyle={contentContainerStyle}
         onScroll={onScroll}

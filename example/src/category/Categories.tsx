@@ -88,8 +88,7 @@ const Categories = () => {
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const flashListHeight =
-        flashListRef.current?.recyclerlistview_unsafe?.getContentDimension()
-          .height ?? 1;
+        flashListRef.current?.getChildContainerDimensions().height ?? 1;
 
       const offsetPercentage =
         event.nativeEvent.contentOffset.y / flashListHeight;
@@ -114,8 +113,7 @@ const Categories = () => {
 
   const scrollToOffsetPercentage = useCallback((offsetPercentage: number) => {
     const flashListHeight =
-      flashListRef.current?.recyclerlistview_unsafe?.getContentDimension()
-        .height ?? 1;
+      flashListRef.current?.getChildContainerDimensions().height ?? 1;
     const offset = offsetPercentage * flashListHeight;
     flashListRef.current?.scrollToOffset({
       offset,
@@ -134,8 +132,8 @@ const Categories = () => {
   const viewableIndexDebounce = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(viewableIndexDebounce.current), []);
   const onViewableItemsChanged = (info: {
-    viewableItems: ViewToken[];
-    changed: ViewToken[];
+    viewableItems: ViewToken<CategoryItemData>[];
+    changed: ViewToken<CategoryItemData>[];
   }) => {
     clearTimeout(viewableIndexDebounce.current);
     viewableIndexDebounce.current = setTimeout(() => {
@@ -189,14 +187,6 @@ const Categories = () => {
             <FlashList
               testID="FlashList"
               ref={flashListRef}
-              estimatedItemSize={98.2}
-              overrideItemLayout={(layout, item: CategoryItemData) => {
-                if (item.type === 'Header') {
-                  layout.size = 32.4;
-                } else {
-                  layout.size = 98.2;
-                }
-              }}
               viewabilityConfig={{
                 itemVisiblePercentThreshold: 20,
               }}

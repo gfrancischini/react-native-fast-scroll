@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { FlashList, ViewToken } from '@shopify/flash-list';
+import { FlashList, FlashListRef, ViewToken } from '@shopify/flash-list';
 import { FastScrollSectionDots, Section } from 'react-native-fast-scroll';
 
 /**
@@ -39,7 +39,7 @@ const DotsLayout = () => {
     [sectionCount]
   );
 
-  const flashListRef = useRef<FlashList<Row> | null>(null);
+  const flashListRef = useRef<FlashListRef<Row> | null>(null);
   const dotsRef = useRef<React.ElementRef<typeof FastScrollSectionDots> | null>(
     null
   );
@@ -53,7 +53,7 @@ const DotsLayout = () => {
   );
 
   const onViewableItemsChanged = useCallback(
-    (info: { viewableItems: ViewToken[] }) => {
+    (info: { viewableItems: ViewToken<Row>[] }) => {
       const first = info.viewableItems[0]?.index;
       if (first != null) {
         dotsRef.current?.onViewableIndexChanged(first);
@@ -100,10 +100,6 @@ const DotsLayout = () => {
           key={sectionCount}
           ref={flashListRef}
           data={data}
-          estimatedItemSize={44}
-          overrideItemLayout={(layout, item) => {
-            layout.size = item.type === 'header' ? 36 : 44;
-          }}
           getItemType={(item) => item.type}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={{ itemVisiblePercentThreshold: 20 }}

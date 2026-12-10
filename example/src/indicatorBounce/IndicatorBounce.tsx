@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, FlashListRef } from '@shopify/flash-list';
 import { FastScrollIndicator } from 'react-native-fast-scroll';
 
 /**
@@ -28,7 +28,7 @@ const ROW_HEIGHT = 44;
 const IndicatorBounce = () => {
   const indicatorRef =
     useRef<React.ElementRef<typeof FastScrollIndicator>>(null);
-  const listRef = useRef<FlashList<number>>(null);
+  const listRef = useRef<FlashListRef<number>>(null);
   const contentHeight = useRef(0);
   const listHeight = useRef(0);
   const [reported, setReported] = useState(0);
@@ -83,7 +83,6 @@ const IndicatorBounce = () => {
         <FlashList
           ref={listRef}
           data={ROWS}
-          estimatedItemSize={ROW_HEIGHT}
           onScroll={onScroll}
           scrollEventThrottle={16}
           onContentSizeChange={onContentSizeChange}

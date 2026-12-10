@@ -6,6 +6,12 @@
     "newArchEnabled": true,
     "experiments": {
       "tsconfigPaths": false
+    },
+    "android": {
+      "package": "com.gpfrancischini.example"
+    },
+    "ios": {
+      "bundleIdentifier": "com.gpfrancischini.example"
     }
   }
 }

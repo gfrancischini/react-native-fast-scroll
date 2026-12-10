@@ -144,11 +144,15 @@ only fits one side's typings fails there.
   excluded from the package, so test-only code lives in those directories.
 - **Pinned React.** `react` 18.1.0, `react-native` 0.70.6; `react-test-renderer`
   must equal the `react` version exactly.
-- **Example app** (`example/`, Expo SDK 52: React 18.3, RN 0.76, Reanimated
-  3.16, Gesture Handler 2.20, New Architecture) has its own `node_modules`;
-  install it with `yarn bootstrap`. It runs in Expo Go for SDK 52. It consumes
-  `src/` directly, so library edits show up without a build, and it is where
-  the Reanimated 3 / New Architecture side of the two version targets can be
-  checked on a device (Jest runs the minimum peers).
+- **Example app** (`example/`, Expo SDK 52 on the versions production runs:
+  React 18.3, RN 0.77, Reanimated 3.17, Gesture Handler 2.24, FlashList v2,
+  New Architecture) has its own `node_modules`; install it with
+  `yarn bootstrap`. RN 0.77 is newer than Expo Go for SDK 52 ships, so it runs
+  as a development build: `yarn example android` / `yarn example ios`
+  (`expo run:*`) generates the native project (`example/android`,
+  `example/ios`, both ignored) and installs it. It consumes `src/` directly, so
+  library edits show up without a rebuild, and it is where the Reanimated 3 /
+  New Architecture side of the two version targets can be checked on a device
+  (Jest runs the minimum peers).
 - Commits follow Conventional Commits; releases go through `release-it`
   (`yarn release` publishes to npm - only run it when asked).
