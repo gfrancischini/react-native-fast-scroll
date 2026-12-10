@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
+import { SharedValue, useSharedValue } from 'react-native-reanimated';
 import { FastScrollIndicator } from '../../index';
 import {
   drag,
@@ -17,6 +18,7 @@ jest.mock('react-native-reanimated', () =>
 // A 50px thumb on a 550px track: its center travels from y=25 to y=525.
 const THUMB = { width: 7, height: 50, borderRadius: 7 };
 const TRACK_HEIGHT = 550;
+const FRAME_MS = 16;
 
 const renderIndicator = ({
   hideFastScrollIndicatorTimeout,
@@ -49,6 +51,44 @@ const renderIndicator = ({
     scrollToOffsetPercentage,
     unmount: screen.unmount,
   };
+};
+
+/**
+ * An app that keeps its list's scroll position in a shared value, written on
+ * the UI thread from the list's native scroll events, and scrolls the list
+ * from a worklet: nothing goes through the JS thread.
+ */
+const renderIndicatorOnUI = ({
+  hideFastScrollIndicatorTimeout,
+}: {
+  hideFastScrollIndicatorTimeout?: number;
+} = {}) => {
+  const scrollToOffsetPercentageOnUI = jest.fn();
+  const list: { position: SharedValue<number> | null } = { position: null };
+  const App = () => {
+    const position = useSharedValue(0);
+    list.position = position;
+    return (
+      <FastScrollIndicator
+        thumbSize={THUMB}
+        scrollOffsetPercentage={position}
+        scrollToOffsetPercentageOnUI={scrollToOffsetPercentageOnUI}
+        hideFastScrollIndicatorTimeout={hideFastScrollIndicatorTimeout}
+      />
+    );
+  };
+  render(<App />);
+  layoutPanArea(TRACK_HEIGHT);
+
+  // The reaction to the new value runs on the next frame.
+  const scrollListTo = (offsetPercentage: number) => {
+    act(() => {
+      list.position!.value = offsetPercentage;
+    });
+    act(() => jest.advanceTimersByTime(FRAME_MS));
+  };
+
+  return { scrollListTo, scrollToOffsetPercentageOnUI };
 };
 
 /** The gesture area stays mounted; the scroll bar is its only child. */
@@ -457,6 +497,78 @@ describe('FastScrollIndicator', () => {
     rerender(indicatorWith(3000));
 
     expect(getPanCallbacks()).toBe(callbacks);
+  });
+
+  it('follows a scroll position kept in a shared value and hides once it stops changing', () => {
+    const { scrollListTo } = renderIndicatorOnUI({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    expect(isScrollBarShown()).toBe(false);
+
+    scrollListTo(0.5);
+    expect(getThumbPosition()).toBe(250);
+    expect(isScrollBarShown()).toBe(true);
+
+    // The frames above leave the exact start of the timeout inside a frame;
+    // the handle tests pin the boundary.
+    act(() => jest.advanceTimersByTime(900));
+    expect(isScrollBarShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(200));
+    expect(isScrollBarShown()).toBe(false);
+  });
+
+  it('stays on screen while the shared scroll position keeps changing', () => {
+    const { scrollListTo } = renderIndicatorOnUI({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+
+    scrollListTo(0.1);
+    act(() => jest.advanceTimersByTime(800));
+    scrollListTo(0.2);
+    act(() => jest.advanceTimersByTime(800));
+    expect(isScrollBarShown()).toBe(true);
+
+    act(() => jest.advanceTimersByTime(200));
+    expect(isScrollBarShown()).toBe(false);
+  });
+
+  it('pins the thumb to the end of the track when the shared scroll position overscrolls', () => {
+    const { scrollListTo } = renderIndicatorOnUI();
+
+    scrollListTo(1.2);
+
+    expect(getThumbPosition()).toBe(500);
+  });
+
+  // The point of scrollToOffsetPercentageOnUI: the drag scrolls the list from
+  // the pan's worklet, without waiting for a busy JS thread.
+  it('scrolls the list from the UI thread while the JS thread is busy', () => {
+    const { scrollToOffsetPercentageOnUI } = renderIndicatorOnUI();
+
+    whileJsThreadIsBusy(() => {
+      const finger = touchDown(25);
+      expect(scrollToOffsetPercentageOnUI).toHaveBeenLastCalledWith(0);
+      finger.moveTo(275);
+      expect(scrollToOffsetPercentageOnUI).toHaveBeenLastCalledWith(0.5);
+      finger.lift();
+    });
+  });
+
+  it('keeps the thumb under the finger while the shared scroll position trails the drag', () => {
+    const { scrollListTo } = renderIndicatorOnUI({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.1);
+
+    const finger = touchDown(275);
+    scrollListTo(0.2);
+    act(() => jest.advanceTimersByTime(5000));
+    expect(getThumbPosition()).toBe(250);
+    expect(isScrollBarShown()).toBe(true);
+
+    finger.lift();
+    scrollListTo(0.3);
+    expect(getThumbPosition()).toBe(150);
   });
 
   // Today the hidden track still takes the drag and scrolls the list, but the
