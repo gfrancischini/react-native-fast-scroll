@@ -158,6 +158,47 @@ describe('FastScrollIndicator', () => {
     expect(isScrollBarShown()).toBe(true);
   });
 
+  it('stays on screen once the app sets hideFastScrollIndicatorTimeout to 0 while the call that hides the bar waits on the JS thread', () => {
+    const { scrollListTo, changeHideTimeout } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.3);
+
+    whileJsThreadIsBusy(() => {
+      // The timeout elapses: the bar is to hide, but that call waits in line
+      // behind the app's render with the new timeout.
+      act(() => jest.advanceTimersByTime(1000));
+      changeHideTimeout(0);
+    });
+    expect(isScrollBarShown()).toBe(true);
+
+    scrollListTo(0.6);
+    act(() => jest.advanceTimersByTime(60_000));
+    expect(isScrollBarShown()).toBe(true);
+  });
+
+  it('hides one timeout after the app turns hideFastScrollIndicatorTimeout to 0 and back while the call that hides the bar waits on the JS thread', () => {
+    const { scrollListTo, changeHideTimeout } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.3);
+
+    whileJsThreadIsBusy(() => {
+      act(() => jest.advanceTimersByTime(1000));
+      changeHideTimeout(0);
+      changeHideTimeout(1000);
+    });
+    expect(isScrollBarShown()).toBe(true);
+
+    act(() => jest.advanceTimersByTime(999));
+    expect(isScrollBarShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(isScrollBarShown()).toBe(false);
+
+    scrollListTo(0.6);
+    expect(isScrollBarShown()).toBe(true);
+  });
+
   it('hides one timeout after the app turns hideFastScrollIndicatorTimeout from 0 to a delay', () => {
     const { changeHideTimeout } = renderIndicator({
       hideFastScrollIndicatorTimeout: 0,

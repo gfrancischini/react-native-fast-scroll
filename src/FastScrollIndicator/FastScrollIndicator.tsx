@@ -167,7 +167,17 @@ export const FastScrollIndicator = React.forwardRef(
     );
     hideFastScrollIndicatorTimeoutRef.current = hideFastScrollIndicatorTimeout;
 
-    const hide = useCallback(() => {
+    // The UI thread decides to hide the bar, but the call that hides it waits
+    // in line on the JS thread, and a render that turns the timeout to 0 can
+    // run first and keep the bar on screen for good. Each such render counts
+    // here; a hide that was asked for before it is dropped, or it would hide a
+    // bar the UI thread now holds as shown, and no scroll would bring it back.
+    const keptShown = useRef(0);
+
+    const hide = useCallback((keptShownWhenAsked: number) => {
+      if (keptShownWhenAsked !== keptShown.current) {
+        return;
+      }
       visibleRef.current = false;
       setVisible(false);
     }, []);
@@ -181,7 +191,7 @@ export const FastScrollIndicator = React.forwardRef(
 
     const tryHideOnUI = useMemo(
       () =>
-        runOnUI((timeout: number) => {
+        runOnUI((timeout: number, keptShownWhenAsked: number) => {
           'worklet';
           if (fingerOnTrackOnUI.value) {
             runOnJS(armHideTimer)(timeout);
@@ -193,7 +203,7 @@ export const FastScrollIndicator = React.forwardRef(
             return;
           }
           shownOnUI.value = false;
-          runOnJS(hide)();
+          runOnJS(hide)(keptShownWhenAsked);
         }),
       [armHideTimer, fingerOnTrackOnUI, hide, lastMoveAt, shownOnUI]
     );
@@ -205,7 +215,7 @@ export const FastScrollIndicator = React.forwardRef(
         const timeout = hideFastScrollIndicatorTimeoutRef.current;
         // we dont hide the scroll indicator when the value is zero
         if (timeout !== 0) {
-          tryHideOnUI(timeout);
+          tryHideOnUI(timeout, keptShown.current);
         }
       }, delay);
     };
@@ -225,6 +235,7 @@ export const FastScrollIndicator = React.forwardRef(
       // dealing with prop change. if timeout is 0 means we should always show the fast scroll indicator
       if (hideFastScrollIndicatorTimeout === 0) {
         clearHideTimer();
+        keptShown.current += 1;
         shownOnUI.value = true;
         if (!visibleRef.current) {
           visibleRef.current = true;

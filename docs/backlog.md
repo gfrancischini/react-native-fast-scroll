@@ -43,7 +43,7 @@ Before that release:
 
 ### The indicator shows itself while the list overscrolls
 
-[FastScrollIndicator.tsx:262-271](../src/FastScrollIndicator/FastScrollIndicator.tsx#L262-L271):
+[FastScrollIndicator.tsx:273-282](../src/FastScrollIndicator/FastScrollIndicator.tsx#L273-L282):
 offsets outside 0..1 used to return early. Now they are clamped, which was the
 point (the thumb used to stop short of the end on a bounce), but they also show
 the bar. On iOS:
@@ -125,8 +125,8 @@ the last active section and the bar starts on it when it mounts.
 
 - The default `thumbSize` is an object literal in the parameter list
   ([FastScrollIndicator.tsx:96-100](../src/FastScrollIndicator/FastScrollIndicator.tsx#L96-L100)),
-  so `styles` ([line 377](../src/FastScrollIndicator/FastScrollIndicator.tsx#L377))
-  and `pointStyle` ([line 348](../src/FastScrollIndicator/FastScrollIndicator.tsx#L348))
+  so `styles` ([line 388](../src/FastScrollIndicator/FastScrollIndicator.tsx#L388))
+  and `pointStyle` ([line 359](../src/FastScrollIndicator/FastScrollIndicator.tsx#L359))
   are rebuilt on every render. A production list wrapper re-renders on every
   scroll frame and passes a new `scrollToOffsetPercentage` each time, which
   defeats the `React.memo`, so there they are rebuilt on every frame. Hoist the
@@ -139,7 +139,7 @@ the last active section and the bar starts on it when it mounts.
 ### Small ones
 
 - The indicator's `pointStyle`
-  ([FastScrollIndicator.tsx:348-362](../src/FastScrollIndicator/FastScrollIndicator.tsx#L348-L362))
+  ([FastScrollIndicator.tsx:359-373](../src/FastScrollIndicator/FastScrollIndicator.tsx#L359-L373))
   starts two new `withSpring` (translateX, scale) on every `translateY` change,
   that is every scroll frame, even when their target has not moved. Same for
   the scale in `FastScrollSectionDotsBar`'s `pointStyle`.
@@ -148,7 +148,7 @@ the last active section and the bar starts on it when it mounts.
   viewability change. Sections are sorted by `index`, so a reverse loop or a
   binary search needs no allocation.
 - `entering` / `exiting` animations are rebuilt on every render
-  ([FastScrollIndicator.tsx:398-404](../src/FastScrollIndicator/FastScrollIndicator.tsx#L398-L404),
+  ([FastScrollIndicator.tsx:409-415](../src/FastScrollIndicator/FastScrollIndicator.tsx#L409-L415),
   [FastScrollSectionDots.tsx:166-172](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L166-L172)),
   and `FastScrollSectionFullListItem` calls `StyleSheet.create` per row and
   `isActive`. Cheap, but they can be module constants.
