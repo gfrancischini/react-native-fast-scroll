@@ -66,6 +66,59 @@ export const useComponentSize = (ref?: React.RefObject<View>) => {
   return { size, onLayout };
 };
 
+/**
+ * Calls `onExpire` once `delay` ms pass without another `extend`. Apps extend
+ * on every scroll frame, so extending only moves the deadline: the running
+ * timer stays, and when it fires before the deadline it waits for the time
+ * left.
+ */
+const useDeadlineTimer = (onExpire: () => void) => {
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+  const timer = useRef<NodeJS.Timeout | null>(null);
+  const firesAt = useRef(0);
+  const deadline = useRef(0);
+
+  const clear = useCallback(() => {
+    if (timer.current != null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+
+  const arm = useCallback((delay: number) => {
+    firesAt.current = Date.now() + delay;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      const timeLeft = deadline.current - Date.now();
+      if (timeLeft > 0) {
+        arm(timeLeft);
+      } else {
+        onExpireRef.current();
+      }
+    }, delay);
+  }, []);
+
+  const extend = useCallback(
+    (delay: number) => {
+      deadline.current = Date.now() + delay;
+      // A running timer that fires after the new deadline (a shorter delay
+      // than before) is replaced.
+      if (timer.current != null && firesAt.current <= deadline.current) {
+        return;
+      }
+      clear();
+      arm(delay);
+    },
+    [arm, clear]
+  );
+
+  // A screen can close while the timer runs.
+  useEffect(() => clear, [clear]);
+
+  return { extend, clear };
+};
+
 export const useHideFlatBar = ({
   hideFastScrollIndicatorTimeout = 1000,
   barWidth,
@@ -78,33 +131,25 @@ export const useHideFlatBar = ({
   );
   const [visible, setVisible] = useState(false);
   const visibleRef = useRef(false);
-  const translateFastScrollBarXTimer = useRef<NodeJS.Timeout | null>(null);
   const lockedStatus = useRef<boolean>(false);
-  const clearTimeoutFastScrollBar = useCallback(() => {
-    if (translateFastScrollBarXTimer.current != null) {
-      clearTimeout(translateFastScrollBarXTimer.current);
-      translateFastScrollBarXTimer.current = null;
-    }
-  }, []);
-
-  const scheduleHideFastScrollbar = useCallback(() => {
-    clearTimeoutFastScrollBar();
-    if (hideFastScrollIndicatorTimeout === 0 || lockedStatus.current === true) {
-      // we dont hide the scroll indicator when the value is zero
-      return;
-    }
-
-    translateFastScrollBarXTimer.current = setTimeout(() => {
+  const { extend: extendHideTimer, clear: clearTimeoutFastScrollBar } =
+    useDeadlineTimer(() => {
       translateFastScrollBarX.value = withSpring(-barWidth, springConfig);
-      translateFastScrollBarXTimer.current = null;
       setVisible(false);
       visibleRef.current = false;
-    }, hideFastScrollIndicatorTimeout);
+    });
+
+  const scheduleHideFastScrollbar = useCallback(() => {
+    if (hideFastScrollIndicatorTimeout === 0 || lockedStatus.current === true) {
+      // we dont hide the scroll indicator when the value is zero
+      clearTimeoutFastScrollBar();
+      return;
+    }
+    extendHideTimer(hideFastScrollIndicatorTimeout);
   }, [
-    barWidth,
     clearTimeoutFastScrollBar,
+    extendHideTimer,
     hideFastScrollIndicatorTimeout,
-    translateFastScrollBarX,
   ]);
 
   const showFastScrollBar = useCallback(() => {
@@ -143,9 +188,6 @@ export const useHideFlatBar = ({
     showFastScrollBar,
   ]);
 
-  // A screen can close while the bar waits to hide.
-  useEffect(() => clearTimeoutFastScrollBar, [clearTimeoutFastScrollBar]);
-
   return {
     translateFastScrollBarX,
     clearTimeoutFastScrollBar,
@@ -165,27 +207,15 @@ export const useTimer = ({
   callbackSchedule: () => void;
   timeout?: number;
 }) => {
-  const translateFastScrollBarXTimer = useRef<NodeJS.Timeout | null>(null);
-
-  const clearTimer = useCallback(() => {
-    if (translateFastScrollBarXTimer.current != null) {
-      clearTimeout(translateFastScrollBarXTimer.current);
-      translateFastScrollBarXTimer.current = null;
-    }
-  }, []);
+  const { extend, clear: clearTimer } = useDeadlineTimer(callbackTimeout);
 
   const scheduleTimer = useCallback(() => {
     if (timeout === 0) {
       // we dont hide the scroll indicator when the value is zero
       return;
     }
-
-    clearTimer();
-    translateFastScrollBarXTimer.current = setTimeout(() => {
-      translateFastScrollBarXTimer.current = null;
-      callbackTimeout();
-    }, timeout);
-  }, [callbackTimeout, clearTimer, timeout]);
+    extend(timeout);
+  }, [extend, timeout]);
 
   const startTimer = useCallback(() => {
     callbackSchedule();
@@ -198,9 +228,6 @@ export const useTimer = ({
       startTimer();
     }
   }, [scheduleTimer, startTimer, timeout]);
-
-  // A screen can close while the timer runs.
-  useEffect(() => clearTimer, [clearTimer]);
 
   return [startTimer, clearTimer, scheduleTimer] as const;
 };
