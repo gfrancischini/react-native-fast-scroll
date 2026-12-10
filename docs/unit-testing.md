@@ -366,7 +366,7 @@ The `react-native` preset mocks native components. Two things that matter here:
 - Run: `yarn test <path/to/thing.test.tsx>` for one file, `yarn test` for
   everything, `yarn test --coverage` for the report. `yarn typecheck` and
   `yarn lint` for the static gates.
-- Node: CI uses `.nvmrc` (22.x). The example app (React Native 0.76) does not
+- Node: CI uses `.nvmrc` (22.x). The example app (React Native 0.77) does not
   install on Node below 18, and CI installs it for `yarn typecheck`. The tests
   run on Node 18+ because of `jest/environment.js`.
 - `react-test-renderer` must be **exactly** the installed `react` version

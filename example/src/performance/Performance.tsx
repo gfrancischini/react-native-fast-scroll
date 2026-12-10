@@ -54,8 +54,7 @@ const Performance = () => {
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const flashListHeight =
-        flashListRef.current?.recyclerlistview_unsafe?.getContentDimension()
-          .height ?? 1;
+        flashListRef.current?.getChildContainerDimensions().height ?? 1;
 
       const offsetPercentage =
         event.nativeEvent.contentOffset.y / flashListHeight;
@@ -80,8 +79,7 @@ const Performance = () => {
 
   const scrollToOffsetPercentage = useCallback((offsetPercentage: number) => {
     const flashListHeight =
-      flashListRef.current?.recyclerlistview_unsafe?.getContentDimension()
-        .height ?? 1;
+      flashListRef.current?.getChildContainerDimensions().height ?? 1;
     const offset = offsetPercentage * flashListHeight;
     flashListRef.current?.scrollToOffset({
       offset,
@@ -96,8 +94,8 @@ const Performance = () => {
   }, []);
 
   const onViewableItemsChanged = (info: {
-    viewableItems: ViewToken[];
-    changed: ViewToken[];
+    viewableItems: ViewToken<DataItem>[];
+    changed: ViewToken<DataItem>[];
   }) => {
     if (info.viewableItems[0]?.index != null) {
       fastScrollSectionDotsRef.current?.onViewableIndexChanged(
@@ -181,7 +179,6 @@ const Performance = () => {
             <FlashList
               testID="FlashList"
               ref={flashListRef}
-              estimatedItemSize={29}
               viewabilityConfig={{
                 itemVisiblePercentThreshold: 20,
               }}
