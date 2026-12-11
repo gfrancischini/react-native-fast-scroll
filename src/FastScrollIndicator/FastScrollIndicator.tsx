@@ -159,11 +159,19 @@ export const FastScrollIndicator = React.forwardRef(
     const shownOnUI = useSharedValue(hideFastScrollIndicatorTimeout === 0);
     const lastMoveAt = useSharedValue(0);
 
+    // The whole track slides, so while hidden it is out of reach and the list
+    // takes the touches at its edge.
+    const { style: slideStyle, onLayout: onSlideLayout } = useSlideStyle({
+      shown: shownOnUI,
+      side,
+    });
+
     const onTrackLayout = useCallback(
       (event: LayoutChangeEvent) => {
         viewLayout.value = event.nativeEvent.layout;
+        onSlideLayout(event);
       },
-      [viewLayout]
+      [onSlideLayout, viewLayout]
     );
 
     const clearHideTimer = useCallback(() => {
@@ -416,10 +424,6 @@ export const FastScrollIndicator = React.forwardRef(
         },
       })
     );
-
-    // The whole track slides, so while hidden it is out of reach and the list
-    // takes the touches at its edge.
-    const slideStyle = useSlideStyle(shownOnUI, side);
 
     const { width: thumbWidth, borderRadius: thumbBorderRadius } = thumbSize;
     const styles = useMemo(

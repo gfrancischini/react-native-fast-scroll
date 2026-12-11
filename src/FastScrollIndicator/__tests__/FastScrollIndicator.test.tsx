@@ -3,6 +3,7 @@ import { Dimensions } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import { SharedValue, useSharedValue } from 'react-native-reanimated';
 import { FastScrollIndicator } from '../../index';
+import { SLIDE_DURATION_MS } from '../../utils';
 import {
   drag,
   getPanArea,
@@ -13,6 +14,7 @@ import {
 import { whileJsThreadIsBusy } from '../../__fixtures__/jsThread';
 import {
   getSlideOffset,
+  getSlideOffsetNextFrame,
   getThumbPosition,
   isSlidingOnScreen,
 } from '../../__fixtures__/positions';
@@ -626,6 +628,24 @@ describe('FastScrollIndicator', () => {
       );
     }
   );
+
+  // The bar waits a window width away, but only slides over its own width
+  // and hit slop: a bar at the edge of the screen shows from the first frame.
+  it('shows part of the track from the first frame as the list scrolls', () => {
+    const { scrollListTo } = renderIndicator();
+    // The track is 20px wide (layoutPanArea). Once measured, the hidden track
+    // slides to just off screen; the list scrolls after that.
+    const trackWidth = 20;
+    act(() => jest.advanceTimersByTime(SLIDE_DURATION_MS));
+
+    scrollListTo(0.3);
+    const firstFrame = getSlideOffsetNextFrame(getPanArea);
+
+    expect(firstFrame).toBeGreaterThan(0);
+    // A few pixels in already, not a sliver.
+    expect(firstFrame).toBeLessThan(trackWidth - 2);
+    expect(getSlideOffset(getPanArea)).toBe(0);
+  });
 
   it('comes back when a finger catches it as it slides away', () => {
     const { scrollListTo, scrollToOffsetPercentage } = renderIndicator({
