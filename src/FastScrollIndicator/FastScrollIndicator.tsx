@@ -291,6 +291,23 @@ export const FastScrollIndicator = React.forwardRef(
 
     const thumbHeight = thumbSize.height;
 
+    // Where the thumb sits along the track, from 0 to 1, as the list or the
+    // finger last put it. The thumb's offset in pixels depends on the track's
+    // height too, so it is placed again from this share when the track changes
+    // height while the list stays put.
+    const thumbOffsetPercentage = useSharedValue(0);
+
+    const placeThumb = useMemo(() => {
+      return (offsetPercentage: number) => {
+        'worklet';
+        thumbOffsetPercentage.value = offsetPercentage;
+        // Before the track lays out its height is 0: the thumb waits at the
+        // top instead of sitting above the track.
+        translateY.value =
+          offsetPercentage * Math.max(0, viewLayout.value.height - thumbHeight);
+      };
+    }, [thumbHeight, thumbOffsetPercentage, translateY, viewLayout]);
+
     /**
      * Moves the thumb to where the list is, unless a finger is on the track,
      * and shows the bar.
@@ -304,43 +321,58 @@ export const FastScrollIndicator = React.forwardRef(
         // A list that bounces past either end (iOS) reports offsets below 0
         // and above 1, and can come to rest just past 1. The thumb stays at
         // that end of the track.
-        const clamped = Math.min(1, Math.max(0, offsetPercentage));
-        translateY.value = clamped * (viewLayout.value.height - thumbHeight);
+        placeThumb(Math.min(1, Math.max(0, offsetPercentage)));
         lastMoveAt.value = Date.now();
         if (!shownOnUI.value) {
           shownOnUI.value = true;
           runOnJS(show)();
         }
       };
-    }, [
-      fingerOnTrackOnUI,
-      lastMoveAt,
-      show,
-      shownOnUI,
-      thumbHeight,
-      translateY,
-      viewLayout,
-    ]);
+    }, [fingerOnTrackOnUI, lastMoveAt, placeThumb, show, shownOnUI]);
 
     const followListOnUI = useMemo(() => runOnUI(followList), [followList]);
 
-    // The app's shared scroll position, followed on the UI thread. A list that
-    // mounts at its top has not scrolled: the bar stays hidden. Reanimated
-    // first runs the reaction either on mount or on the first change, so the
-    // value is checked instead of `previous`.
+    // The track changes height while the list stays put (a rotation, a
+    // collapsible header): the thumb keeps its share of the track. Nothing
+    // moved, so the bar neither shows nor waits longer to hide, and a finger
+    // on the track keeps the thumb under it.
     useAnimatedReaction(
-      () => scrollOffsetPercentage?.value,
-      (current, previous) => {
-        if (
-          current === undefined ||
-          current === previous ||
-          (previous == null && current === 0)
-        ) {
+      () => viewLayout.value.height,
+      (height, previous) => {
+        if (height === previous || fingerOnTrackOnUI.value) {
           return;
         }
-        followList(current);
+        placeThumb(thumbOffsetPercentage.value);
       },
-      [followList, scrollOffsetPercentage]
+      [fingerOnTrackOnUI, placeThumb, thumbOffsetPercentage, viewLayout]
+    );
+
+    // The app's shared scroll position, followed on the UI thread once the
+    // track has a height. A list that mounts at its top has not scrolled: the
+    // bar stays hidden. One that mounts past it (a restored position) shows
+    // the bar where the list is as soon as the track lays out. Reanimated
+    // first runs the reaction either on mount or on the first change, so the
+    // track's first height is told apart by the value, not by `previous`.
+    useAnimatedReaction(
+      () => ({
+        offset: scrollOffsetPercentage?.value,
+        laidOut: viewLayout.value.height > 0,
+      }),
+      (current, previous) => {
+        if (current.offset === undefined || !current.laidOut) {
+          return;
+        }
+        if (previous == null || !previous.laidOut) {
+          if (current.offset !== 0) {
+            followList(current.offset);
+          }
+          return;
+        }
+        if (current.offset !== previous.offset) {
+          followList(current.offset);
+        }
+      },
+      [followList, scrollOffsetPercentage, viewLayout]
     );
 
     const pan = useMemo(() => {
@@ -368,6 +400,7 @@ export const FastScrollIndicator = React.forwardRef(
         'worklet';
         const { yPosition, yPercentage } = calculateYPosition(y);
         translateY.value = yPosition;
+        thumbOffsetPercentage.value = yPercentage;
         processScroll(yPercentage);
       };
 
@@ -391,6 +424,7 @@ export const FastScrollIndicator = React.forwardRef(
             const { yPosition, yPercentage } = calculateYPosition(event.y);
             processScroll(yPercentage);
             translateY.value = yPosition;
+            thumbOffsetPercentage.value = yPercentage;
             scale.value = 1;
             // The bar hides the timeout after the finger lifts.
             lastMoveAt.value = Date.now();
@@ -406,6 +440,7 @@ export const FastScrollIndicator = React.forwardRef(
       scrollToOffsetPercentageOnUI,
       setFingerOnTrack,
       thumbHeight,
+      thumbOffsetPercentage,
       thumbScaleOnPress,
       translateY,
       viewLayout,
