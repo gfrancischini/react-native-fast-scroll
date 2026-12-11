@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
+  LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -57,39 +58,57 @@ const IndicatorOnUI = () => {
     useRef<React.ElementRef<typeof FastScrollIndicator>>(null);
   const listRef = useRef<FlashListRef<number> | null>(null);
 
+  // The list's sizes, measured in either mode: a drag right after switching to
+  // the JS thread needs them before any scroll event of that mode.
+  const contentHeightOnJS = useRef(0);
+  const listHeightOnJS = useRef(0);
+  const contentHeight = useSharedValue(0);
+  const listHeight = useSharedValue(0);
+  const onContentSizeChange = useCallback(
+    (_width: number, height: number) => {
+      contentHeightOnJS.current = height;
+      contentHeight.value = height;
+    },
+    [contentHeight]
+  );
+  const onLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      listHeightOnJS.current = event.nativeEvent.layout.height;
+      listHeight.value = event.nativeEvent.layout.height;
+    },
+    [listHeight]
+  );
+
   // JS thread
-  const scrollableHeight = useRef(0);
+  const scrollableHeightOnJS = useCallback(
+    () => Math.max(0, contentHeightOnJS.current - listHeightOnJS.current),
+    []
+  );
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (mode !== 'js') {
         return;
       }
-      const { contentOffset, contentSize, layoutMeasurement } =
-        event.nativeEvent;
-      scrollableHeight.current = Math.max(
-        0,
-        contentSize.height - layoutMeasurement.height
-      );
+      const scrollable = scrollableHeightOnJS();
       indicatorRef.current?.onScrollToOffsetPercentage(
-        scrollableHeight.current > 0
-          ? contentOffset.y / scrollableHeight.current
-          : 0
+        scrollable > 0 ? event.nativeEvent.contentOffset.y / scrollable : 0
       );
     },
-    [mode]
+    [mode, scrollableHeightOnJS]
   );
-  const scrollToOffsetPercentage = useCallback((offsetPercentage: number) => {
-    listRef.current?.scrollToOffset({
-      offset: offsetPercentage * scrollableHeight.current,
-      animated: false,
-    });
-  }, []);
+  const scrollToOffsetPercentage = useCallback(
+    (offsetPercentage: number) => {
+      listRef.current?.scrollToOffset({
+        offset: offsetPercentage * scrollableHeightOnJS(),
+        animated: false,
+      });
+    },
+    [scrollableHeightOnJS]
+  );
 
   // UI thread, as in the README
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const scrollOffset = useScrollViewOffset(scrollRef);
-  const contentHeight = useSharedValue(0);
-  const listHeight = useSharedValue(0);
   const scrollOffsetPercentage = useDerivedValue(() => {
     const scrollable = contentHeight.value - listHeight.value;
     return scrollable > 0 ? scrollOffset.value / scrollable : 0;
@@ -151,12 +170,8 @@ const IndicatorOnUI = () => {
           data={ROWS}
           onScroll={onScroll}
           scrollEventThrottle={16}
-          onContentSizeChange={(_width, height) => {
-            contentHeight.value = height;
-          }}
-          onLayout={(event) => {
-            listHeight.value = event.nativeEvent.layout.height;
-          }}
+          onContentSizeChange={onContentSizeChange}
+          onLayout={onLayout}
           renderItem={({ item }) => (
             <View style={styles.row}>
               <Text>Row {item + 1}</Text>
