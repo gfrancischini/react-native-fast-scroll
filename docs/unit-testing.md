@@ -78,17 +78,19 @@ describe('calculateYPosition', () => {
 
 Hooks that own timing or measurement (`useHideFlatBar`, `useTimer`,
 `useComponentSize`) are tested with `renderHook`. Assert on `result.current`
-and on the callbacks you passed in - never on refs or timer handles:
+and on the callbacks you passed in - never on refs or timer handles. A shared
+value the hook returns, such as `useHideFlatBar`'s `shown`, is its output: read
+its `.value`.
 
 ```ts
 const { result } = renderHook(() =>
-  useHideFlatBar({ barWidth: 100, hideFastScrollIndicatorTimeout: 1000 })
+  useHideFlatBar({ hideFastScrollIndicatorTimeout: 1000 })
 );
 
 act(() => result.current.showFastScrollBar());
 act(() => jest.advanceTimersByTime(1000));
 
-expect(result.current.visible).toBe(false);
+expect(result.current.shown.value).toBe(false);
 ```
 
 ### 3. Component - through props, ref and screen
@@ -184,8 +186,8 @@ that restores the native `Promise`. Keep it until RN is upgraded to 0.71+.
 ### Reanimated runs for real
 
 `react-native-reanimated` is **not** mocked. Under Jest it switches to its JS
-implementation, so shared values, `useAnimatedStyle`, `withSpring`, `runOnJS`
-and the `entering`/`exiting` layout animations all execute. `runOnJS(fn)` calls
+implementation, so shared values, `useAnimatedStyle`, `withSpring`,
+`withTiming` and `runOnJS` all execute. `runOnJS(fn)` calls
 `fn` synchronously there; a test that needs the call to wait uses [A busy JS
 thread](#a-busy-js-thread).
 
@@ -202,13 +204,19 @@ frame and never again.
 
 Do **not** call Reanimated's `setUpTests()` helper: in 2.12 it calls
 `require('expect').extend`, which does not exist on Jest >= 28, so the
-`toHaveAnimatedStyle` matcher is not available. Two animated values carry
-meaning for the user, and `src/__fixtures__/positions.ts` reads both:
+`toHaveAnimatedStyle` matcher is not available. Three animated values carry
+meaning for the user, and `src/__fixtures__/positions.ts` reads them:
 
 - `getThumbPosition()` - where a scroll bar's thumb sits. Advances one frame
   and returns the thumb's live `translateY`.
 - `getDotsScrollOffset()` - how far the dots bar has scrolled its own strip of
   dots. Lets the spring settle (1 s) and returns the strip's `translateY`.
+- Whether a bar shows. Both bars stay mounted and slide off screen to hide
+  (`translateX`), so the rendered tree does not change.
+  `isSlidingOnScreen(getView)` says whether the bar is on screen or sliding
+  onto it: one position cannot tell a bar arriving from one leaving, so it
+  compares two, one frame apart. `getSlideOffset(getView)` lets the 500 ms
+  slide end and returns where the bar rests: 0, or a window width away.
 
 ```tsx
 act(() => ref.current?.onViewableIndexChanged(7));
@@ -216,8 +224,21 @@ act(() => ref.current?.onViewableIndexChanged(7));
 expect(getThumbPosition()).toBe(39); // the middle of the second dot
 ```
 
-Everything else animated (scale, slide-in) is decoration: assert on what is
-rendered and which callbacks fired.
+Every helper that advances a frame shifts the test's clock by 16 ms. A check
+at the end of a timeout must end before it, so the test advances one frame
+less per check, and says so in a comment:
+
+```tsx
+scrollListTo(0.5);
+// The check lets a frame pass and ends 1 ms before the timeout.
+act(() => jest.advanceTimersByTime(1999 - FRAME_MS));
+expect(isScrollBarShown()).toBe(true);
+act(() => jest.advanceTimersByTime(1));
+expect(isScrollBarShown()).toBe(false);
+```
+
+Everything else animated (scale, the slide's easing) is decoration: assert on
+what is rendered and which callbacks fired.
 
 ### A busy JS thread
 
@@ -523,8 +544,8 @@ Open items in the testing setup, so a test is not written around them by
 accident:
 
 - `toHaveAnimatedStyle` is unavailable (Reanimated 2.12 + Jest 28
-  incompatibility). `positions.ts` reads the thumb and the dots strip; the
-  thumb's scale on press is not read.
+  incompatibility). `positions.ts` reads the thumb, the dots strip and the
+  bars' slide; the thumb's scale on press is not read.
 - The scroll bars, the dots and the thumb render no text and expose no
   accessibility role or label, so tests cannot query them the way a user (or a
   screen reader) would perceive them. `getThumbPosition()` finds the thumb as
@@ -533,6 +554,10 @@ accident:
 - No layout engine: positions that depend on `onLayout` / `measure` only exist
   when the test provides them (see [Mocks the RN preset already
   provides](#mocks-the-rn-preset-already-provides)).
+- Nothing is hit-tested: the helpers send events straight to a gesture. That a
+  hidden bar takes no touches rests on it sitting off screen, which a test can
+  only assert as its position (`getSlideOffset`); check the touches on a
+  device.
 - The gesture helpers reproduce how RNGH 2.8 routes `Gesture` API events, read
   from its source. Under Jest RNGH calls the callbacks on the JS thread; on a
   device they run as worklets on the UI thread, with the same state logic.

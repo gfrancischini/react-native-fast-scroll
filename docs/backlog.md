@@ -28,6 +28,12 @@ npm has 0.3.4. On top of it, `main` has these changes:
   the UI thread (`scrollOffsetPercentage`, `scrollToOffsetPercentageOnUI`), so
   it keeps working while the JS thread is busy. These are new props, so the
   release is a minor one (0.4.0).
+- Both bars stay mounted and slide on and off screen from a shared value, so
+  showing and hiding them re-renders nothing, and a hidden indicator appears at
+  the first frame of a shared scroll position even while the JS thread is busy.
+  A hidden bar waits off screen and no longer takes the touches at the edge of
+  the list. The dots move their thumb to the current sections when the app
+  replaces them.
 
 The production app still runs a patched 0.3.2. When it upgrades it should drop
 the whole patch (see `CLAUDE.md`).
@@ -49,7 +55,7 @@ Before that release:
 
 ### The indicator shows itself while the list overscrolls
 
-[FastScrollIndicator.tsx:304-313](../src/FastScrollIndicator/FastScrollIndicator.tsx#L304-L313):
+[FastScrollIndicator.tsx:288-294](../src/FastScrollIndicator/FastScrollIndicator.tsx#L288-L294):
 offsets outside 0..1 used to return early. Now they are clamped, which was the
 point (the thumb used to stop short of the end on a bounce), but they also show
 the bar. On iOS:
@@ -80,21 +86,9 @@ again a second later`). How it looks is not confirmed on a device.
 Possible fix: animate when the list was already open and the row is laid out,
 and keep the jump for the opening touch.
 
-### The dots' thumb can sit below the last dot when the sections change while the bar shows
-
-[FastScrollSectionDotsBar.tsx:115-119](../src/FastScrollSectionDots/FastScrollSectionDotsBar.tsx#L115-L119):
-`initialSectionIndex` only places the thumb when the bar mounts. When the app
-passes fewer sections while the bar is visible, the thumb stays at its old y,
-below the shorter strip, until the next `onViewableIndexChanged`. 0.3.4 behaves
-the same; the fix for sections replaced while the bar is hidden does not cover
-it.
-
-Possible fix: when the sections change, move the thumb to the dot of the list
-index the dots remember.
-
 ### Sections built from `stickyHeaderIndices` all read "1"
 
-[utils.ts:259](../src/utils.ts#L259): `createFullSectionData` gives each section
+[utils.ts:293](../src/utils.ts#L293): `createFullSectionData` gives each section
 `text: '1'` when only `stickyHeaderIndices` is passed, so the section list shows
 "1" on every row. A label such as the section's position (`String(index + 1)`)
 or an empty string would be better. Whatever changes, `createFullSectionData`
@@ -116,56 +110,26 @@ list; the other four worked. Check it again before treating it as a bug.
 
 None of these grows memory over time: they cost CPU and short-lived garbage.
 
-### The dots bar remounts every time it shows
-
-[FastScrollSectionDots.tsx:257](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L257):
-each show mounts the bar again: the `GestureDetector`, its worklets, one view
-per dot, and a `measure` call. Meanwhile `useHideFlatBar` springs
-`translateFastScrollBarX` ([utils.ts:137](../src/utils.ts#L137), [line 161](../src/utils.ts#L161)) on every show and
-hide, but nothing reads it.
-
-Possible fix: keep the bar mounted and slide it with `translateFastScrollBarX`
-(or drop that shared value). The thumb no longer depends on it: the dots keep
-the last active section and the bar starts on it when it mounts.
-
-The indicator has the same structure, and there it also limits the UI-thread
-path: a bar that already shows follows `scrollOffsetPercentage` while the JS
-thread is busy, but a hidden bar cannot appear until the JS thread is free,
-because React state mounts it. Keeping the track mounted and showing it from
-`shownOnUI` in an animated style fixes both. While hidden, the track must not
-take touches. Do both components in one change.
-
 ### Unstable props rebuild styles and gestures
 
-- The default `thumbSize` is an object literal in the parameter list
-  ([FastScrollIndicator.tsx:127-131](../src/FastScrollIndicator/FastScrollIndicator.tsx#L127-L131)),
-  so `styles` ([line 443](../src/FastScrollIndicator/FastScrollIndicator.tsx#L443))
-  and `pointStyle` ([line 414](../src/FastScrollIndicator/FastScrollIndicator.tsx#L414))
-  are rebuilt on every render. A production list wrapper re-renders on every
-  scroll frame and passes a new `scrollToOffsetPercentage` each time, which
-  defeats the `React.memo`, so there they are rebuilt on every frame. Hoist the
-  default to a constant and depend on `width` / `height` / `borderRadius`.
 - `onScrollToIndex` of the dots reaches `FastScrollSectionFullList` through
   `fastScrollFullListOnScrollToIndex`
-  ([FastScrollSectionDots.tsx:229-240](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L229-L240)),
+  ([FastScrollSectionDots.tsx:228-239](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L228-L239)),
   so a new callback re-renders every row and rebuilds its `Gesture.Tap()`.
 
 ### Small ones
 
 - The indicator's `pointStyle`
-  ([FastScrollIndicator.tsx:414-428](../src/FastScrollIndicator/FastScrollIndicator.tsx#L414-L428))
+  ([FastScrollIndicator.tsx:391-405](../src/FastScrollIndicator/FastScrollIndicator.tsx#L391-L405))
   starts two new `withSpring` (translateX, scale) on every `translateY` change,
   that is every scroll frame, even when their target has not moved. Same for
   the scale in `FastScrollSectionDotsBar`'s `pointStyle`.
-- `findNearestActiveSection` ([utils.ts:20-29](../src/utils.ts#L20-L29)) copies
+- `findNearestActiveSection` ([utils.ts:30-39](../src/utils.ts#L30-L39)) copies
   and reverses the sections on every call. The tab bar calls it on every
   viewability change. Sections are sorted by `index`, so a reverse loop or a
   binary search needs no allocation.
-- `entering` / `exiting` animations are rebuilt on every render
-  ([FastScrollIndicator.tsx:464-470](../src/FastScrollIndicator/FastScrollIndicator.tsx#L464-L470),
-  [FastScrollSectionDots.tsx:166-172](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L166-L172)),
-  and `FastScrollSectionFullListItem` calls `StyleSheet.create` per row and
-  `isActive`. Cheap, but they can be module constants.
+- `FastScrollSectionFullListItem` calls `StyleSheet.create` per row and
+  `isActive`. Cheap, but it can be a module constant.
 
 ## Cleanup
 
@@ -183,11 +147,10 @@ take touches. Do both components in one change.
   ([line 303](../src/FastScrollSectionDots/FastScrollSectionDotsBar.tsx#L303))
   repeat the formula of `thumbYOnDot`.
 - `leaves no hide timer running once it unmounts`
-  ([utils.test.ts:199-209](../src/__tests__/utils.test.ts#L199-L209)) asserts
-  `jest.getTimerCount()` and advances 16 ms to let a Reanimated frame pass.
-  [unit-testing.md](unit-testing.md) says a hook test never asserts on timer
-  handles; a timer count is close to that, and it ties the test to Reanimated's
-  own timers. `useTimer`'s `never times out once unmounted` asserts on the
+  ([utils.test.ts:195-202](../src/__tests__/utils.test.ts#L195-L202)) asserts
+  `jest.getTimerCount()`. [unit-testing.md](unit-testing.md) says a hook test
+  never asserts on timer handles; a timer count is close to that, and it would
+  count Reanimated's own timers too. `useTimer`'s `never times out once unmounted` asserts on the
   callback instead, but `useHideFlatBar` has no callback to observe after it
   unmounts.
 - The example's `IndicatorCost` screen
@@ -200,13 +163,13 @@ take touches. Do both components in one change.
   ([lines 136-142](../example/src/indicatorCost/IndicatorCost.tsx#L136-L142)).
 - Two documented defaults of public props disagree with the code. The dots'
   `thumbColor` says `'rgba(255, 255, 255, 0.9)'`
-  ([FastScrollSectionDots.tsx:55](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L55))
+  ([FastScrollSectionDots.tsx:53](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L53))
   and is `0.8`
-  ([line 113](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L113)).
+  ([line 111](../src/FastScrollSectionDots/FastScrollSectionDots.tsx#L111)).
   The indicator's `thumbSize` says `15`
-  ([FastScrollIndicator.tsx:42](../src/FastScrollIndicator/FastScrollIndicator.tsx#L42))
+  ([FastScrollIndicator.tsx:34](../src/FastScrollIndicator/FastScrollIndicator.tsx#L34))
   and is `{ borderRadius: 7, height: 50, width: 7 }`
-  ([lines 127-131](../src/FastScrollIndicator/FastScrollIndicator.tsx#L127-L131)).
+  ([line 23](../src/FastScrollIndicator/FastScrollIndicator.tsx#L23)).
 
 ## Proposals
 

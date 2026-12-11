@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Dimensions, ScrollView, Text, View } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { State, TapGesture } from 'react-native-gesture-handler';
 import {
@@ -15,8 +15,12 @@ import {
 } from '../../__fixtures__/gestures';
 import {
   getDotsScrollOffset,
+  getSlideOffset,
   getThumbPosition,
+  isSlidingOnScreen,
 } from '../../__fixtures__/positions';
+
+const FRAME_MS = 16;
 
 type SectionLabel = Exclude<Section['text'], string>;
 
@@ -180,11 +184,12 @@ const touchSectionListRow = (
     ])
   );
 
-/** Nothing is on screen when the container holds neither the dots nor the list. */
-const isAnythingShown = () => {
-  const tree = screen.toJSON();
-  return tree != null && !Array.isArray(tree) && tree.children != null;
-};
+/**
+ * The dots bar stays mounted and slides on and off screen. Lets one frame
+ * pass: a check at the end of a timeout starts one frame early.
+ */
+const isDotsBarShown = () =>
+  isSlidingOnScreen(() => screen.getByTestId('fast-scroll-section-dots-bar'));
 
 describe('FastScrollSectionDots', () => {
   beforeEach(() => jest.useFakeTimers());
@@ -197,15 +202,16 @@ describe('FastScrollSectionDots', () => {
 
   it('appears when the list scrolls and disappears once the timeout elapses', () => {
     const { scrollList } = renderDots({ hideFastScrollIndicatorTimeout: 1000 });
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
 
     scrollList();
-    expect(isAnythingShown()).toBe(true);
+    expect(isDotsBarShown()).toBe(true);
 
-    act(() => jest.advanceTimersByTime(999));
-    expect(isAnythingShown()).toBe(true);
+    // Each check lets a frame pass: the next one ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - 2 * FRAME_MS));
+    expect(isDotsBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
   });
 
   it('is always on screen when hideFastScrollIndicatorTimeout is 0', () => {
@@ -213,22 +219,23 @@ describe('FastScrollSectionDots', () => {
 
     act(() => jest.advanceTimersByTime(60_000));
 
-    expect(isAnythingShown()).toBe(true);
+    expect(isDotsBarShown()).toBe(true);
   });
 
   it('appears again when the list scrolls after it hid, and disappears one timeout later', () => {
     const { scrollList } = renderDots({ hideFastScrollIndicatorTimeout: 1000 });
     scrollList();
     act(() => jest.advanceTimersByTime(1000));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
 
     scrollList();
-    expect(isAnythingShown()).toBe(true);
+    expect(isDotsBarShown()).toBe(true);
 
-    act(() => jest.advanceTimersByTime(999));
-    expect(isAnythingShown()).toBe(true);
+    // Each check lets a frame pass: the next one ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - 2 * FRAME_MS));
+    expect(isDotsBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
   });
 
   it('stays on screen once the app sets hideFastScrollIndicatorTimeout to 0 while the dots wait to hide', () => {
@@ -241,7 +248,7 @@ describe('FastScrollSectionDots', () => {
     changeHideTimeout(0);
     act(() => jest.advanceTimersByTime(60_000));
 
-    expect(isAnythingShown()).toBe(true);
+    expect(isDotsBarShown()).toBe(true);
   });
 
   it('hides one timeout after the app turns hideFastScrollIndicatorTimeout from 0 to a delay', () => {
@@ -251,10 +258,11 @@ describe('FastScrollSectionDots', () => {
 
     changeHideTimeout(1000);
 
-    act(() => jest.advanceTimersByTime(999));
-    expect(isAnythingShown()).toBe(true);
+    // The check lets a frame pass and ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - FRAME_MS));
+    expect(isDotsBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
   });
 
   it('moves the thumb to the dot of the section that holds the first visible item', () => {
@@ -406,7 +414,7 @@ describe('FastScrollSectionDots', () => {
     scrollList();
     showListItem(7);
     act(() => jest.advanceTimersByTime(1000));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
 
     scrollList();
 
@@ -430,7 +438,7 @@ describe('FastScrollSectionDots', () => {
     drag([FINGER_ON.fruits, FINGER_ON.dairy]);
     // The section list closes after 3 s, then the dots after their 1 s.
     act(() => jest.advanceTimersByTime(4000));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
 
     scrollList();
 
@@ -449,6 +457,40 @@ describe('FastScrollSectionDots', () => {
 
     expect(getThumbPosition()).toBe(THUMB_ON.vegetables);
   });
+
+  it('moves the thumb to a dot of the current sections when the app replaces them while the dots show', () => {
+    const { showListItem, replaceSections } = renderDots({
+      hideFastScrollIndicatorTimeout: 0,
+    });
+    showListItem(250);
+    expect(getThumbPosition()).toBe(THUMB_ON.dairy);
+
+    replaceSections(SECTIONS.slice(0, 2));
+
+    expect(getThumbPosition()).toBe(THUMB_ON.vegetables);
+  });
+
+  // The bar stays mounted while hidden. Off screen, it leaves the touches at
+  // the edge of the list to the list.
+  it.each([
+    ['right', 1],
+    ['left', -1],
+  ] as const)(
+    'waits a window width away on the %s while hidden',
+    (side, direction) => {
+      render(
+        <FastScrollSectionDots
+          side={side}
+          stickyHeaderIndicesWithData={SECTIONS}
+          onScrollToIndex={jest.fn()}
+        />
+      );
+
+      expect(
+        getSlideOffset(() => screen.getByTestId('fast-scroll-section-dots-bar'))
+      ).toBe(direction * Dimensions.get('window').width);
+    }
+  );
 
   it('opens the section list with the dragged section marked active', () => {
     renderDots({
@@ -774,10 +816,10 @@ describe('FastScrollSectionDots', () => {
 
     act(() => jest.advanceTimersByTime(1));
     expect(screen.queryByText('Vegetables')).not.toBeOnTheScreen();
-    expect(isAnythingShown()).toBe(true);
+    expect(isDotsBarShown()).toBe(true);
 
     act(() => jest.advanceTimersByTime(1000));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
   });
 
   it('keeps the section list open while the user scrolls through it', () => {
@@ -816,7 +858,7 @@ describe('FastScrollSectionDots', () => {
     act(() => jest.advanceTimersByTime(1));
     expect(screen.queryByText('Vegetables')).not.toBeOnTheScreen();
     act(() => jest.advanceTimersByTime(1000));
-    expect(isAnythingShown()).toBe(false);
+    expect(isDotsBarShown()).toBe(false);
   });
 
   // The section list renders nothing while closed, so the touch that opens it
