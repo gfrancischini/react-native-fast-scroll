@@ -31,8 +31,10 @@ npm has 0.3.4. On top of it, `main` has these changes:
 - Both bars stay mounted and slide on and off screen from a shared value, so
   showing and hiding them re-renders nothing, and a hidden indicator appears at
   the first frame of a shared scroll position even while the JS thread is busy.
-  A hidden bar waits off screen and no longer takes the touches at the edge of
-  the list. The dots move their thumb to the current sections when the app
+  A bar slides only over its own width, in 200 ms, so it shows from the first
+  frame instead of after most of a 500 ms slide across the window. A hidden bar
+  then waits a window width away and no longer takes the touches at the edge
+  of the list. The dots move their thumb to the current sections when the app
   replaces them.
 
 The production app still runs a patched 0.3.2. When it upgrades it should drop

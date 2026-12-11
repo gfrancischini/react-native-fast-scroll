@@ -121,7 +121,10 @@ const FastScrollSectionDots = React.forwardRef(
   ) => {
     const { showFastScrollBar, lockScrollBarVisibility, shown } =
       useHideFlatBar({ hideFastScrollIndicatorTimeout });
-    const slideStyle = useSlideStyle(shown, side);
+    const { style: slideStyle, onLayout: onSlideLayout } = useSlideStyle({
+      shown,
+      side,
+    });
 
     const fastScrollSectionDotsBarRef =
       useRef<React.ElementRef<typeof FastScrollSectionDotsBar>>(null);
@@ -257,6 +260,7 @@ const FastScrollSectionDots = React.forwardRef(
             without a render, and a hidden bar takes no touches. */}
         <Animated.View
           style={slideStyle}
+          onLayout={onSlideLayout}
           collapsable={false}
           testID={DOTS_BAR_TEST_ID}
         >
