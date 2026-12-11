@@ -2,17 +2,15 @@ import type { SectionFullData, Section } from '../types';
 
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, ColorValue, View } from 'react-native';
-import Animated, {
-  SlideInLeft,
-  SlideInRight,
-  SlideOutLeft,
-  SlideOutRight,
-} from 'react-native-reanimated';
-import { useHideFlatBar } from '../utils';
+import Animated from 'react-native-reanimated';
+import { useHideFlatBar, useSlideStyle } from '../utils';
 import FastScrollSectionFullList from './FastScrollSectionFullList';
 import { findNearestActiveSection, createFullSectionData } from '../utils';
 import FastScrollSectionDotsBar from './FastScrollSectionDotsBar';
 import { debounce } from 'throttle-debounce';
+
+/** Names the view that slides the dots bar on and off screen, for tests. */
+const DOTS_BAR_TEST_ID = 'fast-scroll-section-dots-bar';
 
 export type Props = {
   /**
@@ -121,11 +119,9 @@ const FastScrollSectionDots = React.forwardRef(
     }: Props,
     forwardedRef: React.ForwardedRef<FastScrollSectionDotsHandle>
   ) => {
-    const { showFastScrollBar, lockScrollBarVisibility, visible } =
-      useHideFlatBar({
-        barWidth: 100,
-        hideFastScrollIndicatorTimeout,
-      });
+    const { showFastScrollBar, lockScrollBarVisibility, shown } =
+      useHideFlatBar({ hideFastScrollIndicatorTimeout });
+    const slideStyle = useSlideStyle(shown, side);
 
     const fastScrollSectionDotsBarRef =
       useRef<React.ElementRef<typeof FastScrollSectionDotsBar>>(null);
@@ -137,14 +133,25 @@ const FastScrollSectionDots = React.forwardRef(
       });
     }, [stickyHeaderIndices, stickyHeaderIndicesWithData]);
 
-    // The bar unmounts while hidden, and apps show it from onScroll but usually
-    // report the first visible item only once the list stops. The last section
-    // reported or dragged to is kept here so the thumb starts on it each time
-    // the bar mounts again. It holds a list index, not the section's ordinal,
-    // and is matched against the sections when the bar mounts: the app may
-    // replace the sections meanwhile, and an old ordinal could then point past
-    // the last dot.
+    // The last section reported or dragged to. It holds a list index, not the
+    // section's ordinal, and is matched against the sections again when they
+    // change: the app may replace them, and an old ordinal could then point
+    // past the last dot. The bar also starts on it when it mounts, after a
+    // list that had no sections gets some.
     const activeListIndexRef = useRef<number | undefined>(undefined);
+
+    useEffect(() => {
+      if (activeListIndexRef.current === undefined) {
+        return;
+      }
+      const section = findNearestActiveSection(
+        sections,
+        activeListIndexRef.current
+      );
+      if (section) {
+        fastScrollSectionDotsBarRef.current?.onSectionChange(section);
+      }
+    }, [sections]);
 
     React.useImperativeHandle(
       forwardedRef,
@@ -162,14 +169,6 @@ const FastScrollSectionDots = React.forwardRef(
         },
       })
     );
-
-    const enteringAnimation = (
-      side === 'left' ? SlideInLeft : SlideInRight
-    ).duration(500);
-
-    const exitingAnimation = (
-      side === 'left' ? SlideOutLeft : SlideOutRight
-    ).duration(500);
 
     // The section list stays open while a finger rests on the dots.
     const holdSectionList = useCallback(
@@ -254,28 +253,28 @@ const FastScrollSectionDots = React.forwardRef(
 
     return (
       <View style={[styles.container]} pointerEvents={'box-none'}>
-        {visible && (
-          <Animated.View
-            entering={enteringAnimation}
-            exiting={exitingAnimation}
-            collapsable={false}
-          >
-            <FastScrollSectionDotsBar
-              ref={fastScrollSectionDotsBarRef}
-              sections={sections}
-              dotSize={dotSize}
-              dotMargin={dotMargin}
-              thumbScaleOnPress={thumbScaleOnPress}
-              thumbColor={thumbColor}
-              dotColor={dotColor}
-              scrollBarColor={scrollBarColor}
-              onSectionChange={onSectionChange}
-              onFingerDown={holdSectionList}
-              onFingerUp={releaseSectionList}
-              initialSectionIndex={initialSectionIndex}
-            />
-          </Animated.View>
-        )}
+        {/* Stays mounted and slides off screen to hide, so it shows and hides
+            without a render, and a hidden bar takes no touches. */}
+        <Animated.View
+          style={slideStyle}
+          collapsable={false}
+          testID={DOTS_BAR_TEST_ID}
+        >
+          <FastScrollSectionDotsBar
+            ref={fastScrollSectionDotsBarRef}
+            sections={sections}
+            dotSize={dotSize}
+            dotMargin={dotMargin}
+            thumbScaleOnPress={thumbScaleOnPress}
+            thumbColor={thumbColor}
+            dotColor={dotColor}
+            scrollBarColor={scrollBarColor}
+            onSectionChange={onSectionChange}
+            onFingerDown={holdSectionList}
+            onFingerUp={releaseSectionList}
+            initialSectionIndex={initialSectionIndex}
+          />
+        </Animated.View>
         <FastScrollSectionFullList
           ref={fastScrollSectionFullListRef}
           sections={sections}

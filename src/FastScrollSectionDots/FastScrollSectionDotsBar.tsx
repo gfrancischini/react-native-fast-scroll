@@ -80,8 +80,8 @@ export type Props = {
   sections: SectionFullData[];
 
   /**
-   * The section the thumb starts on. The bar mounts each time it shows, so
-   * without it the thumb would start above the first dot.
+   * The section the thumb starts on when the bar mounts. Without it the thumb
+   * would start above the first dot.
    */
   initialSectionIndex?: number;
 };

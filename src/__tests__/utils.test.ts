@@ -92,20 +92,18 @@ describe('useHideFlatBar', () => {
   beforeEach(() => jest.useFakeTimers());
 
   const renderBar = (hideFastScrollIndicatorTimeout: number) =>
-    renderHook(() =>
-      useHideFlatBar({ barWidth: 100, hideFastScrollIndicatorTimeout })
-    );
+    renderHook(() => useHideFlatBar({ hideFastScrollIndicatorTimeout }));
 
   it('hides the bar exactly when the timeout elapses after it is shown', () => {
     const { result } = renderBar(1000);
-    expect(result.current.visible).toBe(false);
+    expect(result.current.shown.value).toBe(false);
 
     act(() => result.current.showFastScrollBar());
     act(() => jest.advanceTimersByTime(999));
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
 
     act(() => jest.advanceTimersByTime(1));
-    expect(result.current.visible).toBe(false);
+    expect(result.current.shown.value).toBe(false);
   });
 
   it('restarts the timeout every time the bar is shown again', () => {
@@ -115,10 +113,10 @@ describe('useHideFlatBar', () => {
     act(() => jest.advanceTimersByTime(800));
     act(() => result.current.showFastScrollBar());
     act(() => jest.advanceTimersByTime(800));
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
 
     act(() => jest.advanceTimersByTime(200));
-    expect(result.current.visible).toBe(false);
+    expect(result.current.shown.value).toBe(false);
   });
 
   it('stays visible through a long scroll and hides one timeout after the last frame', () => {
@@ -129,19 +127,18 @@ describe('useHideFlatBar', () => {
       act(() => result.current.showFastScrollBar());
       act(() => jest.advanceTimersByTime(16));
     }
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
 
     act(() => jest.advanceTimersByTime(1000 - 16 - 1));
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
     act(() => jest.advanceTimersByTime(1));
-    expect(result.current.visible).toBe(false);
+    expect(result.current.shown.value).toBe(false);
   });
 
   it('hides on a shorter timeout as soon as it is given', () => {
     const { result, rerender } = renderHook(
       ({ timeout }) =>
         useHideFlatBar({
-          barWidth: 100,
           hideFastScrollIndicatorTimeout: timeout,
         }),
       { initialProps: { timeout: 5000 } }
@@ -151,14 +148,13 @@ describe('useHideFlatBar', () => {
     rerender({ timeout: 500 });
     act(() => jest.advanceTimersByTime(500));
 
-    expect(result.current.visible).toBe(false);
+    expect(result.current.shown.value).toBe(false);
   });
 
   it('waits for a longer timeout given while the bar is on screen', () => {
     const { result, rerender } = renderHook(
       ({ timeout }) =>
         useHideFlatBar({
-          barWidth: 100,
           hideFastScrollIndicatorTimeout: timeout,
         }),
       { initialProps: { timeout: 500 } }
@@ -169,17 +165,17 @@ describe('useHideFlatBar', () => {
     rerender({ timeout: 2000 });
 
     act(() => jest.advanceTimersByTime(1999));
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
     act(() => jest.advanceTimersByTime(1));
-    expect(result.current.visible).toBe(false);
+    expect(result.current.shown.value).toBe(false);
   });
 
   it('shows the bar on mount and never hides it when the timeout is 0', () => {
     const { result } = renderBar(0);
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
 
     act(() => jest.advanceTimersByTime(60_000));
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
   });
 
   it('keeps the bar visible while locked and hides it one timeout after unlocking', () => {
@@ -187,13 +183,13 @@ describe('useHideFlatBar', () => {
 
     act(() => result.current.lockScrollBarVisibility(true));
     act(() => jest.advanceTimersByTime(10_000));
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
 
     act(() => result.current.lockScrollBarVisibility(false));
     act(() => jest.advanceTimersByTime(999));
-    expect(result.current.visible).toBe(true);
+    expect(result.current.shown.value).toBe(true);
     act(() => jest.advanceTimersByTime(1));
-    expect(result.current.visible).toBe(false);
+    expect(result.current.shown.value).toBe(false);
   });
 
   it('leaves no hide timer running once it unmounts', () => {
@@ -201,9 +197,6 @@ describe('useHideFlatBar', () => {
     act(() => result.current.showFastScrollBar());
 
     unmount();
-    // The slide-in spring was cancelled with the hook, but Reanimated had
-    // already requested its next frame; let that one frame pass.
-    act(() => jest.advanceTimersByTime(16));
 
     expect(jest.getTimerCount()).toBe(0);
   });
