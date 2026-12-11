@@ -1,15 +1,23 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 import { SharedValue, useSharedValue } from 'react-native-reanimated';
 import { FastScrollIndicator } from '../../index';
+import { SLIDE_DURATION_MS } from '../../utils';
 import {
   drag,
+  getPanArea,
   getPanCallbacks,
   layoutPanArea,
   touchDown,
 } from '../../__fixtures__/gestures';
 import { whileJsThreadIsBusy } from '../../__fixtures__/jsThread';
-import { getThumbPosition } from '../../__fixtures__/positions';
+import {
+  getSlideOffset,
+  getSlideOffsetNextFrame,
+  getThumbPosition,
+  isSlidingOnScreen,
+} from '../../__fixtures__/positions';
 
 jest.mock('react-native-reanimated', () =>
   require('../../__fixtures__/jsThread').reanimatedWithJsThread()
@@ -91,11 +99,11 @@ const renderIndicatorOnUI = ({
   return { scrollListTo, scrollToOffsetPercentageOnUI };
 };
 
-/** The gesture area stays mounted; the scroll bar is its only child. */
-const isScrollBarShown = () => {
-  const tree = screen.toJSON();
-  return tree != null && !Array.isArray(tree) && tree.children != null;
-};
+/**
+ * The whole track slides on and off screen. Lets one frame pass: a check at
+ * the end of a timeout starts one frame early.
+ */
+const isScrollBarShown = () => isSlidingOnScreen(getPanArea);
 
 describe('FastScrollIndicator', () => {
   beforeEach(() => jest.useFakeTimers());
@@ -109,7 +117,8 @@ describe('FastScrollIndicator', () => {
     scrollListTo(0.3);
     expect(isScrollBarShown()).toBe(true);
 
-    act(() => jest.advanceTimersByTime(999));
+    // Each check lets a frame pass: the next one ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - 2 * FRAME_MS));
     expect(isScrollBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
     expect(isScrollBarShown()).toBe(false);
@@ -150,7 +159,8 @@ describe('FastScrollIndicator', () => {
     const { scrollListTo } = renderIndicator();
 
     scrollListTo(0.5);
-    act(() => jest.advanceTimersByTime(1999));
+    // The check lets a frame pass and ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(1999 - FRAME_MS));
     expect(isScrollBarShown()).toBe(true);
 
     act(() => jest.advanceTimersByTime(1));
@@ -178,8 +188,9 @@ describe('FastScrollIndicator', () => {
     // 0.6 of the 500px the thumb travels.
     expect(getThumbPosition()).toBe(300);
 
-    // getThumbPosition already let one 16 ms frame pass.
-    act(() => jest.advanceTimersByTime(999 - 16));
+    // The two checks and getThumbPosition each let a frame pass: the next
+    // check ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - 3 * FRAME_MS));
     expect(isScrollBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
     expect(isScrollBarShown()).toBe(false);
@@ -230,7 +241,8 @@ describe('FastScrollIndicator', () => {
     });
     expect(isScrollBarShown()).toBe(true);
 
-    act(() => jest.advanceTimersByTime(999));
+    // Each check lets a frame pass: the next one ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - 2 * FRAME_MS));
     expect(isScrollBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
     expect(isScrollBarShown()).toBe(false);
@@ -246,7 +258,8 @@ describe('FastScrollIndicator', () => {
 
     changeHideTimeout(1000);
 
-    act(() => jest.advanceTimersByTime(999));
+    // The check lets a frame pass and ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - FRAME_MS));
     expect(isScrollBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
     expect(isScrollBarShown()).toBe(false);
@@ -368,7 +381,8 @@ describe('FastScrollIndicator', () => {
 
     finger.lift();
 
-    act(() => jest.advanceTimersByTime(999));
+    // The check lets a frame pass and ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(999 - FRAME_MS));
     expect(isScrollBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
     expect(isScrollBarShown()).toBe(false);
@@ -469,7 +483,8 @@ describe('FastScrollIndicator', () => {
 
     drag([25, 275]);
 
-    act(() => jest.advanceTimersByTime(2999));
+    // The check lets a frame pass and ends 1 ms before the timeout.
+    act(() => jest.advanceTimersByTime(2999 - FRAME_MS));
     expect(isScrollBarShown()).toBe(true);
     act(() => jest.advanceTimersByTime(1));
     expect(isScrollBarShown()).toBe(false);
@@ -571,8 +586,83 @@ describe('FastScrollIndicator', () => {
     expect(getThumbPosition()).toBe(150);
   });
 
-  // Today the hidden track still takes the drag and scrolls the list, but the
-  // bar stays hidden for the whole drag: the list's own scroll events, which
-  // would show it, are ignored while the finger is down.
-  it.todo('shows the bar when a finger drags the hidden track');
+  // The point of showing the bar on the UI thread: a hidden bar appears at the
+  // first frame the list moves, without waiting for a busy JS thread.
+  it('slides in as the shared scroll position changes while the JS thread is busy', () => {
+    const { scrollListTo } = renderIndicatorOnUI({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    expect(isScrollBarShown()).toBe(false);
+
+    whileJsThreadIsBusy(() => {
+      scrollListTo(0.5);
+      expect(isScrollBarShown()).toBe(true);
+      expect(getThumbPosition()).toBe(250);
+    });
+
+    // The hide timer starts once the JS thread gets to it.
+    act(() => jest.advanceTimersByTime(900));
+    expect(isScrollBarShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(200));
+    expect(isScrollBarShown()).toBe(false);
+  });
+
+  // The track stays mounted while hidden. Off screen, it leaves the touches
+  // at the edge of the list to the list.
+  it.each([
+    ['right', 1],
+    ['left', -1],
+  ] as const)(
+    'waits a window width away on the %s while hidden',
+    (side, direction) => {
+      render(
+        <FastScrollIndicator
+          side={side}
+          thumbSize={THUMB}
+          scrollToOffsetPercentage={jest.fn()}
+        />
+      );
+
+      expect(getSlideOffset(getPanArea)).toBe(
+        direction * Dimensions.get('window').width
+      );
+    }
+  );
+
+  // The bar waits a window width away, but only slides over its own width
+  // and hit slop: a bar at the edge of the screen shows from the first frame.
+  it('shows part of the track from the first frame as the list scrolls', () => {
+    const { scrollListTo } = renderIndicator();
+    // The track is 20px wide (layoutPanArea). Once measured, the hidden track
+    // slides to just off screen; the list scrolls after that.
+    const trackWidth = 20;
+    act(() => jest.advanceTimersByTime(SLIDE_DURATION_MS));
+
+    scrollListTo(0.3);
+    const firstFrame = getSlideOffsetNextFrame(getPanArea);
+
+    expect(firstFrame).toBeGreaterThan(0);
+    // A few pixels in already, not a sliver.
+    expect(firstFrame).toBeLessThan(trackWidth - 2);
+    expect(getSlideOffset(getPanArea)).toBe(0);
+  });
+
+  it('comes back when a finger catches it as it slides away', () => {
+    const { scrollListTo, scrollToOffsetPercentage } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.3);
+    act(() => jest.advanceTimersByTime(1000));
+    expect(isScrollBarShown()).toBe(false);
+
+    const finger = touchDown(275);
+    expect(isScrollBarShown()).toBe(true);
+    expect(scrollToOffsetPercentage).toHaveBeenLastCalledWith(0.5);
+
+    finger.lift();
+    act(() => jest.advanceTimersByTime(900));
+    expect(isScrollBarShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(200));
+    expect(isScrollBarShown()).toBe(false);
+  });
 });
