@@ -21,6 +21,7 @@ import {
 } from '../../__fixtures__/positions';
 
 const FRAME_MS = 16;
+const DOTS_BAR_TEST_ID = 'fast-scroll-section-dots-bar';
 
 type SectionLabel = Exclude<Section['text'], string>;
 
@@ -64,6 +65,12 @@ const renderDots = ({
       onScrollToIndex={onScrollToIndex}
     />
   );
+  // The bar slides over its own width, which the layout pass gives it.
+  if (sections.length > 0) {
+    fireEvent(screen.getByTestId(DOTS_BAR_TEST_ID), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 20, height: 300 } },
+    });
+  }
 
   const scrollList = () =>
     act(() => ref.current?.onScrollToOffsetPercentage(0.5));
@@ -189,7 +196,7 @@ const touchSectionListRow = (
  * pass: a check at the end of a timeout starts one frame early.
  */
 const isDotsBarShown = () =>
-  isSlidingOnScreen(() => screen.getByTestId('fast-scroll-section-dots-bar'));
+  isSlidingOnScreen(() => screen.getByTestId(DOTS_BAR_TEST_ID));
 
 describe('FastScrollSectionDots', () => {
   beforeEach(() => jest.useFakeTimers());
@@ -486,9 +493,9 @@ describe('FastScrollSectionDots', () => {
         />
       );
 
-      expect(
-        getSlideOffset(() => screen.getByTestId('fast-scroll-section-dots-bar'))
-      ).toBe(direction * Dimensions.get('window').width);
+      expect(getSlideOffset(() => screen.getByTestId(DOTS_BAR_TEST_ID))).toBe(
+        direction * Dimensions.get('window').width
+      );
     }
   );
 

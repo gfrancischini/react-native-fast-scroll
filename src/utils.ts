@@ -6,6 +6,7 @@ import {
   SharedValue,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import type { Section, SectionFullData } from './types';
@@ -20,7 +21,7 @@ export const springConfig = {
 };
 
 /** How long a bar takes to slide on or off screen. */
-export const SLIDE_DURATION_MS = 500;
+export const SLIDE_DURATION_MS = 200;
 
 export const timingConfig = {
   duration: 400,
@@ -207,29 +208,69 @@ export const useHideFlatBar = ({
 };
 
 /**
- * Slides a bar that stays mounted on and off screen with `shown`. While
- * hidden, it waits one window width away on its side, where no touch reaches
- * it, and it slides over that distance, as the `SlideIn*` / `SlideOut*` layout
- * animations it replaces did.
+ * The slide starts fast and settles, so a bar coming in shows several pixels
+ * at its first frame.
  */
-export const useSlideStyle = (
-  shown: SharedValue<boolean>,
-  side: 'left' | 'right'
-) => {
+const SLIDE_EASING = Easing.out(Easing.quad);
+
+/**
+ * Slides a bar that stays mounted on and off screen with `shown`, and returns
+ * the style and the `onLayout` that measures the bar's width.
+ *
+ * While hidden, the bar waits one window width away on its side, where no
+ * touch reaches it. It only slides over its own width, so it shows from the
+ * first frame: two translations add up.
+ * - The slide moves between 0 and just off screen. It reverses smoothly when
+ *   the bar shows again while it leaves.
+ * - The parking jump takes the rest of the window width once the slide out
+ *   has ended, and comes back at once when the bar shows. The pan's hit slop
+ *   goes with it, so the slide needs no room for it.
+ * Sliding the whole window width, as the `SlideIn*` / `SlideOut*` layout
+ * animations did, kept a bar at the edge of the screen out of sight for most
+ * of the slide.
+ */
+export const useSlideStyle = ({
+  shown,
+  side,
+}: {
+  shown: SharedValue<boolean>;
+  side: 'left' | 'right';
+}) => {
   const { width: windowWidth } = useWindowDimensions();
-  const hiddenOffset = side === 'left' ? -windowWidth : windowWidth;
-  return useAnimatedStyle(
-    () => ({
+  const direction = side === 'left' ? -1 : 1;
+
+  const barWidth = useSharedValue(0);
+  const onLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      barWidth.value = event.nativeEvent.layout.width;
+    },
+    [barWidth]
+  );
+
+  const style = useAnimatedStyle(() => {
+    const slideOffset = direction * barWidth.value;
+    const parkOffset = direction * windowWidth - slideOffset;
+    return {
       transform: [
         {
-          translateX: withTiming(shown.value ? 0 : hiddenOffset, {
+          translateX: shown.value
+            ? 0
+            : withDelay(
+                SLIDE_DURATION_MS,
+                withTiming(parkOffset, { duration: 0 })
+              ),
+        },
+        {
+          translateX: withTiming(shown.value ? 0 : slideOffset, {
             duration: SLIDE_DURATION_MS,
+            easing: SLIDE_EASING,
           }),
         },
       ],
-    }),
-    [hiddenOffset]
-  );
+    };
+  }, [direction, windowWidth]);
+
+  return { style, onLayout };
 };
 
 export const useTimer = ({

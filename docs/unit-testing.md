@@ -211,12 +211,14 @@ meaning for the user, and `src/__fixtures__/positions.ts` reads them:
   and returns the thumb's live `translateY`.
 - `getDotsScrollOffset()` - how far the dots bar has scrolled its own strip of
   dots. Lets the spring settle (1 s) and returns the strip's `translateY`.
-- Whether a bar shows. Both bars stay mounted and slide off screen to hide
-  (`translateX`), so the rendered tree does not change.
+- Whether a bar shows. Both bars stay mounted and slide off screen to hide,
+  so the rendered tree does not change. The bar's offset is the sum of its
+  `translateX`s (a short slide plus a jump to a window width away).
   `isSlidingOnScreen(getView)` says whether the bar is on screen or sliding
   onto it: one position cannot tell a bar arriving from one leaving, so it
-  compares two, one frame apart. `getSlideOffset(getView)` lets the 500 ms
-  slide end and returns where the bar rests: 0, or a window width away.
+  compares two, one frame apart. `getSlideOffsetNextFrame(getView)` reads the
+  offset one frame on. `getSlideOffset(getView)` lets the 200 ms slide end and
+  returns where the bar rests: 0, or a window width away.
 
 ```tsx
 act(() => ref.current?.onViewableIndexChanged(7));

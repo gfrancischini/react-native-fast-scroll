@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { act } from '@testing-library/react-native';
+import { SLIDE_DURATION_MS } from '../utils';
 import { getPanArea } from './gestures';
 import { isHostNode, TestNode } from './testNode';
 
@@ -23,14 +24,17 @@ const readTranslateY = (node: TestNode, what: string): number => {
   return translateY;
 };
 
+/** The view's sideways offset: the sum of its animated `translateX`s. */
 const readTranslateX = (node: TestNode, what: string): number => {
   const transform: Record<string, number>[] =
     node.props.animatedStyle?.value?.transform ?? [];
-  const translateX = transform.find((t) => 'translateX' in t)?.translateX;
-  if (translateX === undefined) {
+  const translations = transform
+    .filter((t) => 'translateX' in t)
+    .map((t) => t.translateX!);
+  if (translations.length === 0) {
     throw new Error(`The ${what} has no animated translateX`);
   }
-  return translateX;
+  return translations.reduce((sum, x) => sum + x, 0);
 };
 
 /**
@@ -50,12 +54,23 @@ export const isSlidingOnScreen = (getSlidingView: () => TestNode): boolean => {
 };
 
 /**
+ * How far a scroll bar sits from its place, sideways, one frame from now.
+ * Advances that frame, so the suite must use fake timers.
+ */
+export const getSlideOffsetNextFrame = (
+  getSlidingView: () => TestNode
+): number => {
+  act(() => jest.advanceTimersByTime(FRAME_MS));
+  return readTranslateX(getSlidingView(), 'scroll bar');
+};
+
+/**
  * How far a scroll bar sits from its place, sideways, once it has finished
- * sliding: 0 when it shows. Lets the slide end first (500 ms); the suite must
- * use fake timers.
+ * sliding: 0 when it shows. Lets the slide and the jump after it end first
+ * (200 ms); the suite must use fake timers.
  */
 export const getSlideOffset = (getSlidingView: () => TestNode): number => {
-  act(() => jest.advanceTimersByTime(500 + FRAME_MS));
+  act(() => jest.advanceTimersByTime(SLIDE_DURATION_MS + 2 * FRAME_MS));
   return readTranslateX(getSlidingView(), 'scroll bar');
 };
 
