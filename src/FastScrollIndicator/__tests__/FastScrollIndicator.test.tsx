@@ -60,13 +60,22 @@ const renderIndicator = ({
  */
 const renderIndicatorOnUI = ({
   hideFastScrollIndicatorTimeout,
+  startAt = 0,
+  framesBeforeLayout = 0,
 }: {
   hideFastScrollIndicatorTimeout?: number;
+  /** Where the list already is when the indicator mounts. */
+  startAt?: number;
+  /**
+   * Frames that pass before the track lays out. On a device Reanimated runs
+   * the reactions as the indicator mounts, before the native layout pass.
+   */
+  framesBeforeLayout?: number;
 } = {}) => {
   const scrollToOffsetPercentageOnUI = jest.fn();
   const list: { position: SharedValue<number> | null } = { position: null };
   const App = () => {
-    const position = useSharedValue(0);
+    const position = useSharedValue(startAt);
     list.position = position;
     return (
       <FastScrollIndicator
@@ -78,6 +87,7 @@ const renderIndicatorOnUI = ({
     );
   };
   render(<App />);
+  act(() => jest.advanceTimersByTime(framesBeforeLayout * FRAME_MS));
   layoutPanArea(TRACK_HEIGHT);
 
   // The reaction to the new value runs on the next frame.
@@ -569,6 +579,67 @@ describe('FastScrollIndicator', () => {
     finger.lift();
     scrollListTo(0.3);
     expect(getThumbPosition()).toBe(150);
+  });
+
+  // A screen that restores the list's position, or an indicator that mounts
+  // over a list already scrolled: the shared value is past the top before the
+  // track has a height.
+  it('places the thumb where the list is once the track lays out, when the shared scroll position starts past the top', () => {
+    renderIndicatorOnUI({ startAt: 0.5, framesBeforeLayout: 1 });
+    // The reaction to the track's height runs on the next frame.
+    act(() => jest.advanceTimersByTime(FRAME_MS));
+
+    expect(getThumbPosition()).toBe(250);
+    expect(isScrollBarShown()).toBe(true);
+  });
+
+  // The track changes height while the list stays put: a rotation, or a
+  // collapsible header above the list.
+  it('moves the thumb with the track when the track changes height without a scroll', () => {
+    const { scrollListTo } = renderIndicator();
+    scrollListTo(0.5);
+    expect(getThumbPosition()).toBe(250);
+
+    // 0.5 of the 300px the thumb now travels.
+    layoutPanArea(350);
+
+    expect(getThumbPosition()).toBe(150);
+  });
+
+  it('moves the thumb with the track when the track changes height while the shared scroll position stays put', () => {
+    const { scrollListTo } = renderIndicatorOnUI();
+    scrollListTo(0.5);
+
+    layoutPanArea(350);
+
+    expect(getThumbPosition()).toBe(150);
+  });
+
+  it('keeps the thumb where the finger left it when the track changes height after a drag', () => {
+    const { scrollListTo } = renderIndicator();
+    scrollListTo(0.1);
+    // Lifted at 0.75 of the track: 25 + 0.75 * 500.
+    drag([275, 400]);
+
+    layoutPanArea(350);
+
+    // 0.75 of the 300px the thumb now travels.
+    expect(getThumbPosition()).toBe(225);
+  });
+
+  it('hides on the timeout of the last scroll when the track changes height in between', () => {
+    const { scrollListTo } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.5);
+    act(() => jest.advanceTimersByTime(800));
+
+    layoutPanArea(350);
+
+    act(() => jest.advanceTimersByTime(199));
+    expect(isScrollBarShown()).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(isScrollBarShown()).toBe(false);
   });
 
   // Today the hidden track still takes the drag and scrolls the list, but the
