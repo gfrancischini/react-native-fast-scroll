@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent, View } from 'react-native';
-import { Easing, useSharedValue, withSpring } from 'react-native-reanimated';
+import {
+  Easing,
+  SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import type { Section, SectionFullData } from './types';
 
 export const springConfig = {
@@ -11,6 +18,9 @@ export const springConfig = {
   restDisplacementThreshold: 0.01,
   restSpeedThreshold: 0.01,
 };
+
+/** How long a bar takes to slide on or off screen. */
+export const SLIDE_DURATION_MS = 500;
 
 export const timingConfig = {
   duration: 400,
@@ -119,23 +129,23 @@ const useDeadlineTimer = (onExpire: () => void) => {
   return { extend, clear };
 };
 
+/**
+ * Shows and hides a bar that stays mounted: `shown` drives its slide
+ * (`useSlideStyle`), so showing and hiding it re-renders nothing. Apps show
+ * the bar on every scroll frame; a JS copy of the flag keeps those calls from
+ * writing the shared value, which on Reanimated 3 sends work to the UI thread.
+ */
 export const useHideFlatBar = ({
   hideFastScrollIndicatorTimeout = 1000,
-  barWidth,
 }: {
   hideFastScrollIndicatorTimeout?: number;
-  barWidth: number;
 }) => {
-  const translateFastScrollBarX = useSharedValue(
-    hideFastScrollIndicatorTimeout === 0 ? 0 : -barWidth
-  );
-  const [visible, setVisible] = useState(false);
-  const visibleRef = useRef(false);
+  const shown = useSharedValue(hideFastScrollIndicatorTimeout === 0);
+  const visibleRef = useRef(hideFastScrollIndicatorTimeout === 0);
   const lockedStatus = useRef<boolean>(false);
   const { extend: extendHideTimer, clear: clearTimeoutFastScrollBar } =
     useDeadlineTimer(() => {
-      translateFastScrollBarX.value = withSpring(-barWidth, springConfig);
-      setVisible(false);
+      shown.value = false;
       visibleRef.current = false;
     });
 
@@ -158,10 +168,9 @@ export const useHideFlatBar = ({
       // already visible
       return;
     }
-    translateFastScrollBarX.value = withSpring(0, springConfig);
-    setVisible(true);
+    shown.value = true;
     visibleRef.current = true;
-  }, [scheduleHideFastScrollbar, translateFastScrollBarX]);
+  }, [scheduleHideFastScrollbar, shown]);
 
   const lockScrollBarVisibility = useCallback(
     (_visible: boolean) => {
@@ -189,13 +198,38 @@ export const useHideFlatBar = ({
   ]);
 
   return {
-    translateFastScrollBarX,
     clearTimeoutFastScrollBar,
     scheduleHideFastScrollbar,
     showFastScrollBar,
-    visible,
+    shown,
     lockScrollBarVisibility,
   };
+};
+
+/**
+ * Slides a bar that stays mounted on and off screen with `shown`. While
+ * hidden, it waits one window width away on its side, where no touch reaches
+ * it, and it slides over that distance, as the `SlideIn*` / `SlideOut*` layout
+ * animations it replaces did.
+ */
+export const useSlideStyle = (
+  shown: SharedValue<boolean>,
+  side: 'left' | 'right'
+) => {
+  const { width: windowWidth } = useWindowDimensions();
+  const hiddenOffset = side === 'left' ? -windowWidth : windowWidth;
+  return useAnimatedStyle(
+    () => ({
+      transform: [
+        {
+          translateX: withTiming(shown.value ? 0 : hiddenOffset, {
+            duration: SLIDE_DURATION_MS,
+          }),
+        },
+      ],
+    }),
+    [hiddenOffset]
+  );
 };
 
 export const useTimer = ({

@@ -23,6 +23,42 @@ const readTranslateY = (node: TestNode, what: string): number => {
   return translateY;
 };
 
+const readTranslateX = (node: TestNode, what: string): number => {
+  const transform: Record<string, number>[] =
+    node.props.animatedStyle?.value?.transform ?? [];
+  const translateX = transform.find((t) => 'translateX' in t)?.translateX;
+  if (translateX === undefined) {
+    throw new Error(`The ${what} has no animated translateX`);
+  }
+  return translateX;
+};
+
+/**
+ * Whether a scroll bar shows: on screen, or sliding onto it. The bar stays
+ * mounted and slides off screen to hide, so one position cannot tell a bar
+ * that is arriving from one that is leaving; this compares its position before
+ * and after one frame. Advances that frame, so the suite must use fake timers.
+ *
+ * `getSlidingView` finds the view that slides; it is found again after the
+ * frame.
+ */
+export const isSlidingOnScreen = (getSlidingView: () => TestNode): boolean => {
+  const before = readTranslateX(getSlidingView(), 'scroll bar');
+  act(() => jest.advanceTimersByTime(FRAME_MS));
+  const after = readTranslateX(getSlidingView(), 'scroll bar');
+  return after === 0 || Math.abs(after) < Math.abs(before);
+};
+
+/**
+ * How far a scroll bar sits from its place, sideways, once it has finished
+ * sliding: 0 when it shows. Lets the slide end first (500 ms); the suite must
+ * use fake timers.
+ */
+export const getSlideOffset = (getSlidingView: () => TestNode): number => {
+  act(() => jest.advanceTimersByTime(500 + FRAME_MS));
+  return readTranslateX(getSlidingView(), 'scroll bar');
+};
+
 /**
  * Where the scroll bar's thumb sits: its `translateY` inside the pan area, as
  * the user sees it. Advances one frame first, so the suite must use fake
