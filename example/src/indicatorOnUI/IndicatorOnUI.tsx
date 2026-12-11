@@ -33,6 +33,10 @@ import { FastScrollIndicator } from 'react-native-fast-scroll';
  * list; the rows stay blank until then, since the list renders them on JS.
  * The indicator sits on the left so the list's own scroll bar, on the right,
  * shows where the list is while its rows are blank.
+ *
+ * The bar hides 2 s after the list stops, the default. Let it hide, tap
+ * "Block JS", then fling the list: on the UI thread the bar slides in at once,
+ * on the JS thread only once the JS thread is free.
  */
 
 type Mode = 'js' | 'ui';
@@ -173,7 +177,6 @@ const IndicatorOnUI = () => {
               thumbSize={THUMB}
               thumbColor={'#1F3A5F'}
               scrollBarColor={'rgba(31, 58, 95, 0.12)'}
-              hideFastScrollIndicatorTimeout={0}
             />
           ) : (
             <FastScrollIndicator
@@ -184,7 +187,6 @@ const IndicatorOnUI = () => {
               thumbSize={THUMB}
               thumbColor={'#8A2B2B'}
               scrollBarColor={'rgba(138, 43, 43, 0.12)'}
-              hideFastScrollIndicatorTimeout={0}
             />
           )}
         </View>
