@@ -142,12 +142,12 @@ export const useHideFlatBar = ({
   hideFastScrollIndicatorTimeout?: number;
 }) => {
   const shown = useSharedValue(hideFastScrollIndicatorTimeout === 0);
-  const visibleRef = useRef(hideFastScrollIndicatorTimeout === 0);
+  const shownRef = useRef(hideFastScrollIndicatorTimeout === 0);
   const lockedStatus = useRef<boolean>(false);
   const { extend: extendHideTimer, clear: clearTimeoutFastScrollBar } =
     useDeadlineTimer(() => {
       shown.value = false;
-      visibleRef.current = false;
+      shownRef.current = false;
     });
 
   const scheduleHideFastScrollbar = useCallback(() => {
@@ -165,12 +165,12 @@ export const useHideFlatBar = ({
 
   const showFastScrollBar = useCallback(() => {
     scheduleHideFastScrollbar();
-    if (visibleRef.current) {
+    if (shownRef.current) {
       // already visible
       return;
     }
     shown.value = true;
-    visibleRef.current = true;
+    shownRef.current = true;
   }, [scheduleHideFastScrollbar, shown]);
 
   const lockScrollBarVisibility = useCallback(
@@ -199,8 +199,6 @@ export const useHideFlatBar = ({
   ]);
 
   return {
-    clearTimeoutFastScrollBar,
-    scheduleHideFastScrollbar,
     showFastScrollBar,
     shown,
     lockScrollBarVisibility,
