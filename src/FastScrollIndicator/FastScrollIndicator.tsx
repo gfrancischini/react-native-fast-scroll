@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useEffect, useMemo } from 'react';
+import React, { useCallback, useRef, useMemo } from 'react';
 import { StyleSheet, ColorValue, LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -10,7 +10,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { springConfig, useSlideStyle } from '../utils';
+import { springConfig, useHideFlatBar, useSlideStyle } from '../utils';
 
 /**
  * Names the track the finger drags, both as the view's `testID` and as the pan
@@ -126,7 +126,6 @@ export const FastScrollIndicator = React.forwardRef(
   ) => {
     const translateY = useSharedValue(0);
     const scale = useSharedValue(1);
-    const hideTimer = useRef<NodeJS.Timeout | null>(null);
     const viewLayout = useSharedValue({ x: 0, y: 0, height: 0, width: 0 });
 
     // While a finger is on the track it leads, and the list's reports through
@@ -144,25 +143,27 @@ export const FastScrollIndicator = React.forwardRef(
     // thread answers.
     const fingerOnTrackOnUI = useSharedValue(false);
     const fingerOnTrack = useRef(false);
-    const setFingerOnTrack = useCallback((isOnTrack: boolean) => {
-      fingerOnTrack.current = isOnTrack;
-    }, []);
 
-    // The bar shows and hides on the UI thread: it stays mounted and slides on
-    // and off screen with `shownOnUI`, so it appears at the first scroll frame
-    // even while the JS thread is busy. It hides once neither the list nor a
-    // finger has moved for the timeout. A scroll frame only stamps
-    // `lastMoveAt` on the UI thread; the JS thread hears of it only when the
-    // bar appears, to start the timer. One timer runs while the bar shows:
-    // when it fires, the UI thread compares the stamp with the clock and
-    // either hides the bar or asks for the time left.
-    const shownOnUI = useSharedValue(hideFastScrollIndicatorTimeout === 0);
-    const lastMoveAt = useSharedValue(0);
+    // The bar slides on and off screen with `shown`. The list shows it from
+    // the UI thread (`showOnUI`), so it appears at the first scroll frame even
+    // while the JS thread is busy. A finger on the track keeps it shown, and
+    // it hides the timeout after the finger lifts.
+    const { shown, showOnUI, lockScrollBarVisibility } = useHideFlatBar({
+      hideFastScrollIndicatorTimeout,
+    });
+
+    const setFingerOnTrack = useCallback(
+      (isOnTrack: boolean) => {
+        fingerOnTrack.current = isOnTrack;
+        lockScrollBarVisibility(isOnTrack);
+      },
+      [lockScrollBarVisibility]
+    );
 
     // The whole track slides, so while hidden it is out of reach and the list
     // takes the touches at its edge.
     const { style: slideStyle, onLayout: onSlideLayout } = useSlideStyle({
-      shown: shownOnUI,
+      shown,
       side,
     });
 
@@ -174,13 +175,6 @@ export const FastScrollIndicator = React.forwardRef(
       [onSlideLayout, viewLayout]
     );
 
-    const clearHideTimer = useCallback(() => {
-      if (hideTimer.current != null) {
-        clearTimeout(hideTimer.current);
-        hideTimer.current = null;
-      }
-    }, []);
-
     // The pan gesture below calls JS functions through runOnJS, and on a device
     // Reanimated holds every function a worklet calls from native code. Those
     // functions read the props through refs, so they never change and the pan
@@ -188,95 +182,6 @@ export const FastScrollIndicator = React.forwardRef(
     // screen alive through the callbacks it closed over.
     const scrollToOffsetPercentageRef = useRef(scrollToOffsetPercentage);
     scrollToOffsetPercentageRef.current = scrollToOffsetPercentage;
-    const hideFastScrollIndicatorTimeoutRef = useRef(
-      hideFastScrollIndicatorTimeout
-    );
-    hideFastScrollIndicatorTimeoutRef.current = hideFastScrollIndicatorTimeout;
-
-    // armHideTimer and tryHideOnUI call each other across the threads.
-    const armHideTimerRef = useRef<(delay: number) => void>(() => {});
-    const armHideTimer = useCallback(
-      (delay: number) => armHideTimerRef.current(delay),
-      []
-    );
-
-    // A render that turns the timeout to 0 shows the bar from the JS thread
-    // while this may be in line on the UI thread. Both run there in the order
-    // they were sent, so the bar ends up shown.
-    const tryHideOnUI = useMemo(
-      () =>
-        runOnUI((timeout: number) => {
-          'worklet';
-          if (fingerOnTrackOnUI.value) {
-            runOnJS(armHideTimer)(timeout);
-            return;
-          }
-          const timeLeft = lastMoveAt.value + timeout - Date.now();
-          if (timeLeft > 0) {
-            runOnJS(armHideTimer)(timeLeft);
-            return;
-          }
-          shownOnUI.value = false;
-        }),
-      [armHideTimer, fingerOnTrackOnUI, lastMoveAt, shownOnUI]
-    );
-
-    armHideTimerRef.current = (delay: number) => {
-      clearHideTimer();
-      hideTimer.current = setTimeout(() => {
-        hideTimer.current = null;
-        const timeout = hideFastScrollIndicatorTimeoutRef.current;
-        // we dont hide the scroll indicator when the value is zero
-        if (timeout !== 0) {
-          tryHideOnUI(timeout);
-        }
-      }, delay);
-    };
-
-    /** The bar has appeared: it hides once the timeout passes. */
-    const startHideTimer = useCallback(() => {
-      const timeout = hideFastScrollIndicatorTimeoutRef.current;
-      if (timeout !== 0) {
-        armHideTimer(timeout);
-      }
-    }, [armHideTimer]);
-
-    /**
-     * Shows the bar, from the UI thread: it slides in at once, and the JS
-     * thread starts the hide timer when it gets to it.
-     */
-    const showOnUI = useMemo(() => {
-      return () => {
-        'worklet';
-        lastMoveAt.value = Date.now();
-        if (!shownOnUI.value) {
-          shownOnUI.value = true;
-          runOnJS(startHideTimer)();
-        }
-      };
-    }, [lastMoveAt, shownOnUI, startHideTimer]);
-
-    const mounted = useRef(false);
-    useEffect(() => {
-      // dealing with prop change. if timeout is 0 means we should always show the fast scroll indicator
-      if (hideFastScrollIndicatorTimeout === 0) {
-        clearHideTimer();
-        shownOnUI.value = true;
-      } else if (mounted.current) {
-        // A new delay: a bar that shows hides once it passes. The timer finds
-        // a hidden bar hidden and leaves it so.
-        armHideTimer(hideFastScrollIndicatorTimeout);
-      }
-      mounted.current = true;
-    }, [
-      armHideTimer,
-      clearHideTimer,
-      hideFastScrollIndicatorTimeout,
-      shownOnUI,
-    ]);
-
-    // A screen can close while the bar waits to hide.
-    useEffect(() => clearHideTimer, [clearHideTimer]);
 
     const processScrollJSThread = useCallback((offsetPercentage: number) => {
       scrollToOffsetPercentageRef.current?.(offsetPercentage);
@@ -418,15 +323,12 @@ export const FastScrollIndicator = React.forwardRef(
             translateY.value = yPosition;
             thumbOffsetPercentage.value = yPercentage;
             scale.value = 1;
-            // The bar hides the timeout after the finger lifts.
-            lastMoveAt.value = Date.now();
             fingerOnTrackOnUI.value = false;
             runOnJS(setFingerOnTrack)(false);
           })
       );
     }, [
       fingerOnTrackOnUI,
-      lastMoveAt,
       processScrollJSThread,
       scale,
       scrollToOffsetPercentageOnUI,
