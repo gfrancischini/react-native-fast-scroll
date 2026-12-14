@@ -143,7 +143,8 @@ const FastScrollSectionDots = React.forwardRef(
     // list that had no sections gets some.
     const activeListIndexRef = useRef<number | undefined>(undefined);
 
-    useEffect(() => {
+    /** Moves the thumb to the section of the last reported list index. */
+    const followActiveSection = useCallback(() => {
       if (activeListIndexRef.current === undefined) {
         return;
       }
@@ -156,6 +157,8 @@ const FastScrollSectionDots = React.forwardRef(
       }
     }, [sections]);
 
+    useEffect(followActiveSection, [followActiveSection]);
+
     React.useImperativeHandle(
       forwardedRef,
       (): FastScrollSectionDotsHandle => ({
@@ -165,10 +168,7 @@ const FastScrollSectionDots = React.forwardRef(
 
         onViewableIndexChanged(index: number) {
           activeListIndexRef.current = index;
-          const section = findNearestActiveSection(sections, index);
-          if (section) {
-            fastScrollSectionDotsBarRef.current?.onSectionChange(section);
-          }
+          followActiveSection();
         },
       })
     );
