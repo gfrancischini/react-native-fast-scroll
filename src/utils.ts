@@ -1,8 +1,16 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent, View } from 'react-native';
 import {
   Easing,
+  runOnJS,
+  runOnUI,
   SharedValue,
   useAnimatedStyle,
   useSharedValue,
@@ -132,9 +140,25 @@ const useDeadlineTimer = (onExpire: () => void) => {
 
 /**
  * Shows and hides a bar that stays mounted: `shown` drives its slide
- * (`useSlideStyle`), so showing and hiding it re-renders nothing. Apps show
- * the bar on every scroll frame; a JS copy of the flag keeps those calls from
- * writing the shared value, which on Reanimated 3 sends work to the UI thread.
+ * (`useSlideStyle`), so showing and hiding it re-renders nothing. The bar
+ * hides once it has not been shown again for the timeout, and never while
+ * locked or when the timeout is 0.
+ *
+ * It can be shown from either thread, and apps show it on every scroll frame:
+ * - `showFastScrollBar`, from JS, moves the timer's deadline. A JS copy of
+ *   `shown` keeps it from writing the shared value, which on Reanimated 3
+ *   sends work to the UI thread.
+ * - `showOnUI`, a worklet, appears at once even while the JS thread is busy.
+ *   It only stamps the time on the UI thread; the JS thread hears of it when
+ *   the bar appears, to start the timer.
+ * When the timer passes its deadline, the UI thread compares its own stamp
+ * with the clock and either hides the bar or asks for the time left. The JS
+ * copy turns false as the JS thread asks, so a show from JS while the
+ * question is in line writes the shared value, and lands on the UI thread
+ * after it.
+ *
+ * Every function it returns keeps its identity across renders, so a pan
+ * gesture that calls them is built once.
  */
 export const useHideFlatBar = ({
   hideFastScrollIndicatorTimeout = 1000,
@@ -143,64 +167,104 @@ export const useHideFlatBar = ({
 }) => {
   const shown = useSharedValue(hideFastScrollIndicatorTimeout === 0);
   const shownRef = useRef(hideFastScrollIndicatorTimeout === 0);
-  const lockedStatus = useRef<boolean>(false);
-  const { extend: extendHideTimer, clear: clearTimeoutFastScrollBar } =
-    useDeadlineTimer(() => {
-      shown.value = false;
-      shownRef.current = false;
-    });
+  const lastShownOnUIAt = useSharedValue(0);
+  const locked = useRef(false);
+  const timeoutRef = useRef(hideFastScrollIndicatorTimeout);
+  timeoutRef.current = hideFastScrollIndicatorTimeout;
 
-  const scheduleHideFastScrollbar = useCallback(() => {
-    if (hideFastScrollIndicatorTimeout === 0 || lockedStatus.current === true) {
-      // we dont hide the scroll indicator when the value is zero
-      clearTimeoutFastScrollBar();
-      return;
-    }
-    extendHideTimer(hideFastScrollIndicatorTimeout);
-  }, [
-    clearTimeoutFastScrollBar,
-    extendHideTimer,
-    hideFastScrollIndicatorTimeout,
-  ]);
-
-  const showFastScrollBar = useCallback(() => {
-    scheduleHideFastScrollbar();
-    if (shownRef.current) {
-      // already visible
-      return;
-    }
-    shown.value = true;
-    shownRef.current = true;
-  }, [scheduleHideFastScrollbar, shown]);
-
-  const lockScrollBarVisibility = useCallback(
-    (_visible: boolean) => {
-      lockedStatus.current = _visible;
-      if (_visible) {
-        showFastScrollBar();
-      } else {
-        scheduleHideFastScrollbar();
-      }
-    },
-    [scheduleHideFastScrollbar, showFastScrollBar]
+  // The timer and the UI thread's answer call each other across the threads.
+  const keepShownRef = useRef<(timeLeft: number) => void>(() => {});
+  const keepShown = useCallback(
+    (timeLeft: number) => keepShownRef.current(timeLeft),
+    []
   );
 
+  const tryHideOnUI = useMemo(
+    () =>
+      runOnUI((timeout: number) => {
+        'worklet';
+        const timeLeft = lastShownOnUIAt.value + timeout - Date.now();
+        if (timeLeft > 0) {
+          runOnJS(keepShown)(timeLeft);
+          return;
+        }
+        shown.value = false;
+      }),
+    [keepShown, lastShownOnUIAt, shown]
+  );
+
+  const { extend, clear } = useDeadlineTimer(() => {
+    shownRef.current = false;
+    tryHideOnUI(timeoutRef.current);
+  });
+
+  /** Hides the bar `delay` ms from now, unless locked or the timeout is 0. */
+  const scheduleHide = useCallback(
+    (delay: number) => {
+      if (timeoutRef.current === 0 || locked.current) {
+        clear();
+        return;
+      }
+      extend(delay);
+    },
+    [clear, extend]
+  );
+
+  keepShownRef.current = (timeLeft: number) => {
+    shownRef.current = true;
+    scheduleHide(timeLeft);
+  };
+
+  const showFastScrollBar = useCallback(() => {
+    scheduleHide(timeoutRef.current);
+    if (!shownRef.current) {
+      shown.value = true;
+      shownRef.current = true;
+    }
+  }, [scheduleHide, shown]);
+
+  const shownFromUI = useCallback(() => {
+    shownRef.current = true;
+    scheduleHide(timeoutRef.current);
+  }, [scheduleHide]);
+
+  const showOnUI = useMemo(() => {
+    return () => {
+      'worklet';
+      lastShownOnUIAt.value = Date.now();
+      if (!shown.value) {
+        shown.value = true;
+        runOnJS(shownFromUI)();
+      }
+    };
+  }, [lastShownOnUIAt, shown, shownFromUI]);
+
+  const lockScrollBarVisibility = useCallback(
+    (isLocked: boolean) => {
+      locked.current = isLocked;
+      if (isLocked) {
+        showFastScrollBar();
+      } else {
+        scheduleHide(timeoutRef.current);
+      }
+    },
+    [scheduleHide, showFastScrollBar]
+  );
+
+  // A new timeout: 0 shows the bar for good, any other hides it once it
+  // passes. A hidden bar is hidden again, which changes nothing.
   useEffect(() => {
-    // dealing with prop change. if timeout is 0 means we should always show the fast scroll indicator
     if (hideFastScrollIndicatorTimeout === 0) {
       showFastScrollBar();
     } else {
-      scheduleHideFastScrollbar();
+      scheduleHide(hideFastScrollIndicatorTimeout);
     }
-  }, [
-    hideFastScrollIndicatorTimeout,
-    scheduleHideFastScrollbar,
-    showFastScrollBar,
-  ]);
+  }, [hideFastScrollIndicatorTimeout, scheduleHide, showFastScrollBar]);
 
   return {
-    showFastScrollBar,
     shown,
+    showFastScrollBar,
+    showOnUI,
     lockScrollBarVisibility,
   };
 };
