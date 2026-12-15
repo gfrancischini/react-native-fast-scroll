@@ -150,6 +150,7 @@ export const FastScrollIndicator = React.forwardRef(
     // it hides the timeout after the finger lifts.
     const { shown, showOnUI, lockScrollBarVisibility } = useHideFlatBar({
       hideFastScrollIndicatorTimeout,
+      lockedOnUI: fingerOnTrackOnUI,
     });
 
     const setFingerOnTrack = useCallback(

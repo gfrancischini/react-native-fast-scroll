@@ -5,6 +5,11 @@ import {
   useHideFlatBar,
   useTimer,
 } from '../utils';
+import { whileJsThreadIsBusy } from '../__fixtures__/jsThread';
+
+jest.mock('react-native-reanimated', () =>
+  require('../__fixtures__/jsThread').reanimatedWithJsThread()
+);
 
 describe('findNearestActiveSection', () => {
   const sections = [{ index: 0 }, { index: 5 }, { index: 10 }];
@@ -186,6 +191,27 @@ describe('useHideFlatBar', () => {
     expect(result.current.shown.value).toBe(true);
 
     act(() => result.current.lockScrollBarVisibility(false));
+    act(() => jest.advanceTimersByTime(999));
+    expect(result.current.shown.value).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
+    expect(result.current.shown.value).toBe(false);
+  });
+
+  // A show from the UI thread reaches the JS thread late: the timer has
+  // already hidden the bar, one timeout after a later show from JS.
+  it('shows the bar again when a show from the UI thread reaches the JS thread after the bar hid', () => {
+    const { result } = renderBar(1000);
+
+    whileJsThreadIsBusy(() => {
+      act(() => result.current.showOnUI());
+      act(() => jest.advanceTimersByTime(100));
+      act(() => result.current.showFastScrollBar());
+      act(() => jest.advanceTimersByTime(1000));
+      expect(result.current.shown.value).toBe(false);
+    });
+
+    // The JS thread starts the timeout as it hears of the show.
+    expect(result.current.shown.value).toBe(true);
     act(() => jest.advanceTimersByTime(999));
     expect(result.current.shown.value).toBe(true);
     act(() => jest.advanceTimersByTime(1));
