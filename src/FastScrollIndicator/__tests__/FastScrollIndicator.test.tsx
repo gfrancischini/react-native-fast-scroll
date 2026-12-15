@@ -417,6 +417,22 @@ describe('FastScrollIndicator', () => {
     expect(isScrollBarShown()).toBe(true);
   });
 
+  // The JS thread is stuck for longer than the timeout as the finger lands:
+  // when it frees, the overdue hide timer runs before the pan's word that a
+  // finger is down.
+  it('stays on screen under the finger when the hide timer runs before the JS thread hears of the touch', () => {
+    const { scrollListTo } = renderIndicator({
+      hideFastScrollIndicatorTimeout: 1000,
+    });
+    scrollListTo(0.1);
+
+    whileJsThreadIsBusy(() => {
+      touchDown(275);
+      act(() => jest.advanceTimersByTime(2000));
+      expect(isScrollBarShown()).toBe(true);
+    });
+  });
+
   // The other end of the touch: the pan tells the JS thread that the finger
   // lifted behind the list's scroll events of the drag, which report where the
   // finger was a few frames before.

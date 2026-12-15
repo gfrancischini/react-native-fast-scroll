@@ -155,15 +155,23 @@ const useDeadlineTimer = (onExpire: () => void) => {
  * with the clock and either hides the bar or asks for the time left. The JS
  * copy turns false as the JS thread asks, so a show from JS while the
  * question is in line writes the shared value, and lands on the UI thread
- * after it.
+ * after it. For the same reason the JS thread, hearing of a show from the UI
+ * thread, shows the bar again on the UI thread: a hide it asked for before
+ * may have landed after that show.
+ *
+ * `lockedOnUI`, set by a pan the moment a finger lands, keeps the bar shown
+ * on the UI thread: a JS thread that was busy for longer than the timeout can
+ * run the overdue timer before it hears of the finger.
  *
  * Every function it returns keeps its identity across renders, so a pan
  * gesture that calls them is built once.
  */
 export const useHideFlatBar = ({
   hideFastScrollIndicatorTimeout = 1000,
+  lockedOnUI,
 }: {
   hideFastScrollIndicatorTimeout?: number;
+  lockedOnUI?: SharedValue<boolean>;
 }) => {
   const shown = useSharedValue(hideFastScrollIndicatorTimeout === 0);
   const shownRef = useRef(hideFastScrollIndicatorTimeout === 0);
@@ -183,6 +191,10 @@ export const useHideFlatBar = ({
     () =>
       runOnUI((timeout: number) => {
         'worklet';
+        if (lockedOnUI?.value) {
+          runOnJS(keepShown)(timeout);
+          return;
+        }
         const timeLeft = lastShownOnUIAt.value + timeout - Date.now();
         if (timeLeft > 0) {
           runOnJS(keepShown)(timeLeft);
@@ -190,7 +202,20 @@ export const useHideFlatBar = ({
         }
         shown.value = false;
       }),
-    [keepShown, lastShownOnUIAt, shown]
+    [keepShown, lastShownOnUIAt, lockedOnUI, shown]
+  );
+
+  // Writing the same value again would restart the slide on Reanimated 3,
+  // which notifies on every write.
+  const showAgainOnUI = useMemo(
+    () =>
+      runOnUI(() => {
+        'worklet';
+        if (!shown.value) {
+          shown.value = true;
+        }
+      }),
+    [shown]
   );
 
   const { extend, clear } = useDeadlineTimer(() => {
@@ -224,9 +249,12 @@ export const useHideFlatBar = ({
   }, [scheduleHide, shown]);
 
   const shownFromUI = useCallback(() => {
-    shownRef.current = true;
     scheduleHide(timeoutRef.current);
-  }, [scheduleHide]);
+    if (!shownRef.current) {
+      showAgainOnUI();
+      shownRef.current = true;
+    }
+  }, [scheduleHide, showAgainOnUI]);
 
   const showOnUI = useMemo(() => {
     return () => {
